@@ -1,0 +1,9 @@
+// Keep the newest release first. Both the page and service worker use this list.
+self.ODAT_RELEASES = [
+  [
+    "1.1.0",
+    "Internet qaytganda avtomatik yangilanish, qo‘lda tekshirish va versiyalar tarixi.",
+  ],
+  ["1.0.1", "Onlayn saytda email bilan ro‘yxatdan o‘tish va mehmon rejimi."],
+  ["1.0.0", "Odatlar kundaligi, bog‘, marafon va statistika."],
+];

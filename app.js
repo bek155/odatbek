@@ -120,7 +120,8 @@ function error(e) {
     el.textContent = e.message;
   } else toast(e.message);
 }
-async function api(op, data = {}) {
+function api(op,data={}){ return updates.track(()=>sendRequest(op,data)); }
+async function sendRequest(op, data) {
   let r;
   try {
     r = await fetch("api/" + op, {
@@ -542,7 +543,7 @@ function profile() {
       )
       .join("") +
     btn("Ma’lumotlarni yuklab olish", "backup()", "full") +
-    "</section><small>Odatbek · 1-versiya</small>";
+    "</section>" + updates.card();
 }
 function backup() {
   let a = document.createElement("a");
@@ -953,8 +954,6 @@ $("header").insertAdjacentHTML(
   "afterend",
   '<div id="sync" role="alert"></div>',
 );
-if ("serviceWorker" in navigator && location.protocol !== "file:")
-  navigator.serviceWorker.register("sw.js").catch(() => {});
 async function init() {
   try {
     let a = await api("session");
@@ -964,4 +963,4 @@ async function init() {
   } catch {}
   go(0);
 }
-init();
+init().then(updates.start);

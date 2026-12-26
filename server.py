@@ -305,7 +305,9 @@ class Handler(BaseHTTPRequestHandler):
             "app.webmanifest",
             "garden.js",
             "sw.js",
-        }:
+            "release.js",
+            "updates.js",
+        } or not (ROOT / path).is_file():
             return self.send_error(404)
         self.send(
             (ROOT / path).read_bytes(),

@@ -79,3 +79,9 @@ AI murabbiy foydalanuvchi roziligi bilan odatlar tarixini tahlil qiladi, haftali
 Odatlar · Marra · Tarmoq · Statistika · Profil
 
 Maketlardagi “Do‘stlar” bo‘limining yangi nomi “Tarmoq”. Do‘kon Marra ichidan, Nurina esa barcha bo‘limlardan ochiladi.
+
+## Avtomatik yangilanish · 1.1.0
+
+HTTPS yoki localhost orqali oching. Ilova ishga tushganda, tarmoqqa qaytganda, oynaga qaytilganda va ochiq oynada har 5 daqiqada yangi versiyani tekshiradi. Profil → Yangilash orqali qo‘lda tekshirish ham mumkin. Yangi fayllar to‘liq olinmasa eski versiya ishlaydi. Taymer, ochiq dialog, yozilayotgan matn yoki saqlanmagan ma’lumot bo‘lsa avtomatik qayta ochish kechiktiriladi. Eski 1.0 versiyasidan birinchi o‘tishda ilovani yopib qayta ochish kerak bo‘lishi mumkin.
+
+Har bir yangi nashrda release.js boshiga yangi noyob versiya va izoh qo‘shing. Fayllarni birgalikda tarqating. GitHub va onlayn sayt alohida joylanadi. Chromium sinovi uchun python test_updates.py buyrug‘ini ishga tushiring.

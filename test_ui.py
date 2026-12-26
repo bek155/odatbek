@@ -38,6 +38,7 @@ with sync_playwright() as p:
         a.locator("article .row button").last.click()
         click("Belgini olib tashlash" if _ == 0 else "Saqlash")
     assert "60" in a.locator("#wallet").inner_text()
+    a.wait_for_function("!!navigator.serviceWorker.controller")
     a.context.set_offline(True)
     a.reload()
     a.wait_for_selector("article")
