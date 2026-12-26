@@ -1,6 +1,43 @@
-# ODAT 🌱
+# Odatbek · 1
 
-O‘zbek tilidagi odatlar kundaligi va do‘stlar bilan birga o‘stiriladigan bog‘. Bu to‘plamda 9 ta ekran maketi va dastlabki funksional reja bor. Ishlaydigan ilova hali yaratilmagan.
+O‘zbek tilidagi odatlar kundaligi. Mehmon rejimi qurilmada ishlaydi. Bir serverga ulangan foydalanuvchilar bir-birini kuzatishi va umumiy daraxt o‘stirishi mumkin.
+
+## Ishga tushirish
+
+Python 3.11+ va IANA vaqt zonalari bazasi talab qilinadi. Windows tizimida zarur bo‘lsa, `py -m pip install tzdata` ni bajaring.
+
+```sh
+python server.py
+```
+
+Brauzerda [Odatbek](http://127.0.0.1:8080/) manzilini oching. Windows uchun `py server.py` ham ishlaydi. Ilovani bir marta onlayn ochgach, mehmon rejimi localhost yoki HTTPS orqali oflayn ishlaydi. Oddiy statik hostingda faqat mahalliy imkoniyatlar ishlaydi. GitHub Pages Python serverini ishga tushirmaydi.
+
+## Birinchi sinov
+
+1. **Odatlar** bo‘limida kitob o‘qishni qo‘shing, maqsadni belgilang. Nom ustiga bossangiz taymer va tahrirlash ochiladi. Haftalik jadval oxirgi yetti kunni ko‘rsatadi.
+2. **Marra** bo‘limida bog‘ni surib aylantiring. Markaziy daraxt to‘liq bajarilgan kunlar ketma-ketligiga, kichik daraxtlar alohida odat kunlariga bog‘liq. Canvas aylanuvchi fazoviy nuqtalarni chizadi. Maketdagi tayyor 3D modellar ishlatilmagan.
+3. **Profil** orqali hisob oching. Ikkinchi brauzerda boshqa hisob yarating. **Tarmoq → Do‘stlar** orqali so‘rov yuboring va birinchi hisobda qabul qiling. Yangilash tugmasi oxirgi holatni oladi. Odatiy ko‘rinish yopiq. Alohida odat ruxsati profil chegarasidan kengroq bo‘la olmaydi.
+4. **Marafon** bo‘limida taklif yuboring. Ikkala tomon ham bajarganini alohida belgilaydi. Hisoblash Toshkent vaqti bo‘yicha. Postga bitta JPEG, PNG, WebP, MP4 yoki WebM faylini biriktirish mumkin (5 MB gacha).
+5. **Nurina** qurilmada haftalik tahlil, reja va qadamlar bo‘yicha qoida asosida maslahat beradi. Ixtiyoriy AI suhbat uchun server muhitida `AI_URL` (Chat Completions bilan mos to‘liq URL), `AI_MODEL` va kerak bo‘lsa `AI_KEY` ni belgilang. Kalitni GitHub yoki brauzer kodiga kiritmang. Hisobga kirib, AI tugmasini belgilaganda suhbat va tahlil tanlangan modelga yuboriladi.
+
+## Saqlash va cheklovlar
+
+- Mehmon ma’lumotlari localStorage ichida. Profil orqali JSON nusxasini yuklab olish mumkin. Hisobga kirganda saqlash uchun aloqa kerak. Oflayn qayta ochilsa mehmon rejimi ishga tushadi. Eslatma ilova ochiq turganda tekshiriladi.
+- Server SQLite faylini yaratadi. `ODAT_DB`, `HOST`, `PORT` o‘zgaruvchilari bilan sozlanadi. Gitga bazani qo‘shmang. Statik fayllarni tarqatishda faqat ilova fayllarini tarqating.
+- Mahalliy sinov versiyasi. Ommaviy foydalanishdan oldin HTTPS, `HTTPS=1`, so‘rov va fayl kvotalari, post moderatsiyasi, hisobni tiklash va zaxiralashni sozlang. Tangalar brauzerda hisoblanadi, pul qiymatiga ega emas. AI xizmati biriktirilmagan.
+- Mehmon sifatida hisobga kirishdan oldin o‘z qurilmangizdan foydalaning. Avvaldan mavjud hisobga kirish mahalliy mehmon ma’lumotlarini o‘chirmaydi.
+
+## Avtomatik sinov
+
+```sh
+python -m pip install playwright
+python -m playwright install chromium
+python test_ui.py
+```
+
+Sinov vaqtinchalik SQLite bazasi va ikkita izolyatsiyalangan brauzer profilidan foydalanadi. Mahalliy Chromium yo‘lini `CHROME` orqali ko‘rsatish mumkin.
+
+## Dastlabki dizayn va funksional reja
 
 ## Odatlar va Marra
 

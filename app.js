@@ -1,0 +1,967 @@
+const $ = (q) => document.querySelector(q),
+  main = $("main"),
+  box = $("dialog"),
+  panel = $("#panel");
+const esc = (v) =>
+  String(v ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+const seq = (n) => Array.from({ length: n }, (_, i) => i),
+  sum = (a) => a.reduce((x, y) => x + y, 0);
+function date(n = 0) {
+  const d = new Date();
+  d.setDate(d.getDate() + n);
+  return d;
+}
+const iso = (d) =>
+    [
+      d.getFullYear(),
+      String(d.getMonth() + 1).padStart(2, "0"),
+      String(d.getDate()).padStart(2, "0"),
+    ].join("-"),
+  day = (n) => iso(date(n));
+const names = ["Odatlar", "Marra", "Tarmoq", "Statistika", "Profil"],
+  week = ["Ya", "Du", "Se", "Cho", "Pa", "Ju", "Sha"];
+const paths = [
+  "M4 3h16v18H4z M8 12l3 3 5-6",
+  "M12 22V11Q2 12 2 3Q12 2 12 11Q12 3 22 3Q22 13 12 13",
+  "M16 21v-2a6 6 0 0 0-12 0v2M14 7a4 4 0 1 1-8 0a4 4 0 1 1 8 0M17 4q6 4 0 7M18 14q4 2 3 7",
+  "M4 20V10h3v10zM11 20V3h3v17zM18 20V7h3v13z",
+  "M17 7a5 5 0 1 1-10 0a5 5 0 1 1 10 0M3 22a9 8 0 0 1 18 0",
+];
+const scopes = {
+  private: "Faqat men",
+  selected: "Tanlanganlar",
+  friends: "Tasdiqlangan kuzatuvchilar",
+  all: "Hamma",
+};
+const goods = [
+    "🧊 Muz",
+    "🌸 Sakura",
+    "🦋 Kapalaklar",
+    "⛲ Favvora",
+    "🏡 Uycha",
+    "🐉 Ajdarho",
+  ],
+  prices = [100, 500, 300, 1000, 2000, 10000];
+function fresh() {
+  return {
+    habits: [],
+    tasks: [],
+    privacy: {
+      habits: "private",
+      tasks: "private",
+      garden: "private",
+      stats: "private",
+    },
+    selected: [],
+    items: [],
+    ice: 0,
+    frozen: [],
+    bonus: {},
+    earned: [],
+    coins: 0,
+  };
+}
+let me = "",
+  s = JSON.parse(localStorage.getItem("odat.guest") || "null") || fresh(),
+  page = 0,
+  offset = 0,
+  network = null,
+  tab = 0,
+  online = false,
+  last = day(),
+  timer,
+  saveQueue = Promise.resolve(),
+  chat = [];
+const btn = (label, action, cls = "") =>
+  '<button class="' +
+  cls +
+  '" onclick="' +
+  esc(action) +
+  '">' +
+  label +
+  "</button>";
+const opts = (obj, v) =>
+  Object.entries(obj)
+    .map(
+      ([k, name]) =>
+        '<option value="' +
+        k +
+        '" ' +
+        (k == v ? "selected" : "") +
+        ">" +
+        name +
+        "</option>",
+    )
+    .join("");
+const bar = (p) =>
+  '<div class="track"><div style="width:' +
+  Math.min(100, p) +
+  '%"></div></div>';
+function toast(t) {
+  let el = $("#toast");
+  el.textContent = t;
+  clearTimeout(timer);
+  timer = setTimeout(() => (el.textContent = ""), 4000);
+}
+function modal(title, html) {
+  panel.innerHTML = "<h2>" + esc(title) + "</h2>" + html;
+  box.showModal();
+  box.scrollTop = 0;
+}
+function error(e) {
+  if (box.open) {
+    let el = $("#error") || panel.appendChild(document.createElement("p"));
+    el.id = "error";
+    el.textContent = e.message;
+  } else toast(e.message);
+}
+async function api(op, data = {}) {
+  let r;
+  try {
+    r = await fetch("api/" + op, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    });
+  } catch {
+    throw Error("Server bilan aloqa yo‘q");
+  }
+  if (!r.headers.get("content-type")?.includes("application/json"))
+    throw Error("Bu funksiya uchun Odatbek serveri kerak");
+  let a = await r.json();
+  if (!r.ok) throw Error(a.error);
+  return a;
+}
+const due = (h, k) =>
+  h.start <= k &&
+  (!h.end || h.end > k) &&
+  h.days.includes(new Date(k + "T12:00").getDay());
+const done = (h, k) => (h.log[k] || 0) >= h.goal;
+function stats(k) {
+  let a = s.habits.filter((h) => due(h, k)),
+    count = a.filter((h) => done(h, k)).length;
+  return {
+    count,
+    n: a.length,
+    p: a.length ? Math.round((count * 100) / a.length) : 0,
+  };
+}
+function streak(h) {
+  let n = 0,
+    start = h?.start || s.habits.map((x) => x.start).sort()[0];
+  if (!start) return 0;
+  for (let i = 0; i < 3650; i++) {
+    let k = day(-i);
+    if (k < start) break;
+    if (h ? !due(h, k) : !stats(k).n) continue;
+    if (h ? done(h, k) : stats(k).p === 100) n++;
+    else if (i && !s.frozen.includes(k)) break;
+  }
+  return n;
+}
+function count(h) {
+  return Object.keys(h.log).filter((k) => done(h, k)).length;
+}
+const active = () => s.habits.filter((h) => !h.end);
+function summary() {
+  return {
+    stats: { today: stats(day()).p, streak: streak() },
+    garden: { level: streak(), trees: active().map(count), items: s.items },
+  };
+}
+function save() {
+  s.summary = summary();
+  if (!me) {
+    localStorage.setItem("odat.guest", JSON.stringify(s));
+    return;
+  }
+  let snapshot = structuredClone(s),
+    who = me,
+    source = s;
+  saveQueue = saveQueue.then(async () => {
+    if (who !== me || source !== s) return;
+    snapshot.revision = source.revision;
+    try {
+      source.revision = await api("save", { state: snapshot, owner: who });
+      $("#sync").textContent = "";
+    } catch (e) {
+      $("#sync").textContent = "Saqlanmadi. " + e.message;
+    }
+  });
+}
+function go(i = page) {
+  clearInterval(clock);
+  if (page !== i) {
+    offset = 0;
+    scrollTo(0, 0);
+  }
+  page = i;
+  box.close();
+  $("#wallet").textContent = "🪙 " + s.coins;
+  $("#avatar").textContent = (me || "M")[0].toUpperCase();
+  $("nav").innerHTML = names
+    .map((n, j) =>
+      btn(
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="' +
+          paths[j] +
+          '"/></svg>' +
+          n,
+        "go(" + j + ")",
+        page === j ? "active" : "",
+      ),
+    )
+    .join("");
+  [home, marra, social, report, profile][page]();
+}
+function draw() {
+  let a = summary().garden;
+  garden($("main canvas"), a.level, a.trees, a.items);
+}
+function home() {
+  const k = day(offset),
+    { p, n, count: c } = stats(k);
+  main.innerHTML = `<div class="row"><div><small>${date(offset).getDate() + "-" + ["yanvar", "fevral", "mart", "aprel", "may", "iyun", "iyul", "avgust", "sentabr", "oktabr", "noyabr", "dekabr"][date(offset).getMonth()] + ", " + ["yakshanba", "dushanba", "seshanba", "chorshanba", "payshanba", "juma", "shanba"][date(offset).getDay()]}</small><h1>${offset ? "Kundalik" : "Bugungi odatlar"}</h1></div>${btn("＋ Odat", "edit(-1)", "primary")}</div>
+ <section class="hero"><canvas aria-label="Bog‘"></canvas><div><small>${n ? n + " tadan " + c + " tasi" : "Ilk niholni eking"}</small><h2>${p}%</h2>${bar(p)}${btn("Bog‘im →", "go(1)")}</div></section>
+ <div class="row"><button onclick="offset--;go()">‹</button><b>${offset ? esc(k) : "Bugun"} · 🔥 ${streak()} kun</b><button onclick="offset++;go()" ${offset ? "" : "disabled"}>›</button></div>
+ <div class="cards" style="margin-top:13px">${s.habits
+   .map((h, i) =>
+     !due(h, k)
+       ? ""
+       : `<article><div class="row"><span class="symbol">${esc(h.icon)}</span><div class="grow">${btn(esc(h.name), "detail(" + i + ")", "plain")}<br><small>${h.log[k] || 0} / ${h.goal} ${esc(h.unit)} · 🔥 ${streak(h)}</small></div>${btn(done(h, k) ? "✓" : "+", "mark(" + i + "," + offset + ")", done(h, k) ? "primary" : "")}</div>
+ <div class="week">${seq(7)
+   .map((j) => {
+     let t = offset + j - 6,
+       l = day(t);
+     return (
+       "<button " +
+       (!due(h, l) ? "disabled" : "") +
+       ' class="' +
+       (done(h, l) ? "done " : "") +
+       (t === 0 ? "today" : "") +
+       '" onclick="mark(' +
+       i +
+       "," +
+       t +
+       ')">' +
+       week[date(t).getDay()] +
+       "<span>" +
+       (done(h, l) ? "✓" : date(t).getDate()) +
+       "</span></button>"
+     );
+   })
+   .join("")}</div></article>`,
+   )
+   .join("")}</div>
+ ${!n ? '<section><b>Bu kunga odat belgilanmagan</b><p class="muted">Har kuni kichik bir qadamdan boshlang.</p>' + (!offset ? btn("📖 Kitob o‘qish · 20 daqiqa", "edit(-1,true)", "full") + btn("＋ Yangi odat", "edit(-1)", "primary full") : btn("Bugunga qaytish", "offset=0;go()")) + "</section>" : ""}
+ <section><h3>Kunlik ishlar</h3>${s.tasks.map((t, i) => (t.date === k ? '<div class="row">' + btn((t.ok ? "✅ " : "○ ") + esc(t.name), "s.tasks[" + i + "].ok=!s.tasks[" + i + "].ok;save();go()", "plain") + btn("×", "s.tasks.splice(" + i + ",1);save();go()") + "</div>" : "")).join("")}
+ <form onsubmit="task(event)"><input required maxlength="80" name="title" placeholder="Masalan, kutubxonaga borish"><div class="row"><select name="scope">${opts({ "": "Profil sozlamasi", ...scopes }, "")}</select><button>Qo‘shish</button></div></form></section>`;
+  draw();
+}
+function task(e) {
+  e.preventDefault();
+  let f = new FormData(e.target);
+  if (!f.get("title").trim()) return;
+  s.tasks.push({
+    name: f.get("title"),
+    date: day(offset),
+    scope: f.get("scope"),
+    ok: false,
+  });
+  save();
+  go();
+}
+function edit(i, book = false) {
+  let h = s.habits[i] || {
+    icon: book ? "📖" : "🌱",
+    name: book ? "Kitob o‘qish" : "",
+    goal: book ? 20 : 1,
+    unit: book ? "daqiqa" : "marta",
+    days: seq(7),
+  };
+  modal(
+    i < 0 ? "Yangi odat" : "Odatni tahrirlash",
+    `<form onsubmit="update(event,${i})"><label>Nomi<input required maxlength="50" name="title" value="${esc(h.name)}"></label><label>Belgi<select name="icon">${opts(Object.fromEntries(["🌱", "📖", "🏃", "💧", "🕌", "💪", "🎓", "🌙", "☀️", "🇩🇪"].map((v) => [v, v])), h.icon)}</select></label>
+ <div class="grid"><label>Maqsad<input type="number" name="goal" min=".1" max="100000" step=".1" required value="${h.goal}"></label><label>Birlik<select name="unit">${opts(Object.fromEntries(["marta", "daqiqa", "km", "litr", "sahifa", "so‘z", "qadam"].map((x) => [x, x])), h.unit)}</select></label></div>
+ <div class="week">${[1, 2, 3, 4, 5, 6, 0].map((j) => "<label>" + week[j] + '<br><input type="checkbox" name="days" value="' + j + '" ' + (h.days.includes(j) ? "checked" : "") + "></label>").join("")}</div>
+ <label>Eslatma · ilova ochiq bo‘lganda<input type="time" name="time" value="${esc(h.time)}"></label>
+ <label>Kim ko‘radi?<select name="scope">${opts({ "": "Profil sozlamasi", ...scopes }, h.scope || "")}</select></label>
+ <button class="full primary">Saqlash</button></form>`,
+  );
+}
+function update(e, i) {
+  e.preventDefault();
+  let f = new FormData(e.target),
+    days = f.getAll("days").map(Number),
+    name = f.get("title").trim();
+  if (!days.length || !name) return error(Error("Nom va kunlarni tanlang"));
+  let h = {
+    ...(s.habits[i] || {
+      start: day(),
+      log: {},
+      id: Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-"),
+    }),
+    days,
+    name,
+    icon: f.get("icon"),
+    goal: +f.get("goal"),
+    unit: f.get("unit"),
+    time: f.get("time"),
+    scope: f.get("scope"),
+  };
+  if (i < 0) s.habits.push(h);
+  else s.habits[i] = h;
+  if (h.time && window.Notification && Notification.permission === "default")
+    Notification.requestPermission().catch(() => {});
+  offset = 0;
+  save();
+  go(0);
+}
+function detail(i) {
+  let h = s.habits[i],
+    n = count(h);
+  modal(
+    h.name,
+    `<canvas style="height:190px"></canvas><p>${n} kun bajarildi · 🔥 ${streak(h)} kun</p>${bar(Math.min((n / 21) * 100, 100))}
+ ${h.unit === "daqiqa" && due(h, day()) ? btn("◷ Taymer · " + h.goal + " daqiqa", "startTimer(" + i + ")", "primary full") : ""}
+ ${btn("Tahrirlash", "edit(" + i + ")", "full")}${btn("Arxivlash", "s.habits[" + i + "].end=day();save();go()", "full")}`,
+  );
+  garden($("#panel canvas"), n, []);
+}
+let clock;
+function startTimer(i) {
+  clearInterval(clock);
+  let h = s.habits[i],
+    end = Date.now() + 60000 * h.goal;
+  modal(
+    h.name,
+    '<h1 id="clock"></h1><p>Taymer shu oynada ishlaydi.</p>' +
+      btn("To‘xtatish", "box.close()"),
+  );
+  function tick() {
+    let t = Math.max(0, Math.ceil((end - Date.now()) / 1000));
+    if (!box.open || !$("#clock")) return clearInterval(clock);
+    $("#clock").textContent =
+      Math.floor(t / 60) + ":" + String(t % 60).padStart(2, "0");
+    if (!t) {
+      clearInterval(clock);
+      record(i, 0, h.goal);
+    }
+  }
+  clock = setInterval(tick, 250);
+  tick();
+}
+function mark(i, t) {
+  let h = s.habits[i],
+    k = day(t);
+  if (h.goal === 1 && h.unit === "marta")
+    return record(i, t, done(h, k) ? 0 : 1);
+  modal(
+    h.name,
+    `<form onsubmit="event.preventDefault();record(${i},${t},+this.amount.value)"><label>${k} · ${esc(h.unit)}<input name="amount" type="number" step=".1" min="0" max="1000000" required value="${h.log[k] || h.goal}"></label><button class="primary full">Saqlash</button></form>${btn("Belgini olib tashlash", "record(" + i + "," + t + ",0)", "full")}`,
+  );
+}
+function record(i, t, v) {
+  let h = s.habits[i],
+    k = day(t),
+    before = s.coins;
+  h.log[k] = v;
+  function award(id, value) {
+    if (!s.earned.includes(id)) {
+      s.coins += value;
+      s.earned.push(id);
+    }
+  }
+  if (done(h, k)) {
+    award(h.id + k, 10);
+    if (stats(k).p === 100) award("full" + k, 50);
+    for (let [n, value] of [
+      [7, 100],
+      [30, 500],
+      [100, 2000],
+    ])
+      if (streak(h) >= n) award(h.id + "milestone" + n, value);
+  }
+  save();
+  go();
+  if (s.coins > before)
+    toast("+" + (s.coins - before) + " tanga • Bog‘ingiz o‘sdi!");
+}
+function marra() {
+  main.innerHTML =
+    '<div class="row"><h1>Mening bog‘im</h1>' +
+    btn("Do‘kon", "shop()", "primary") +
+    '</div><section class="scene"><canvas></canvas><small>↔ Aylantirish uchun suring</small></section><section><div class="row"><b>Markaziy daraxt</b>🔥 ' +
+    streak() +
+    " kun</div>" +
+    bar(stats(day()).p) +
+    active()
+      .map((h) =>
+        btn(
+          esc(h.icon + " " + h.name) + " · " + count(h) + " kun",
+          "detail(" + s.habits.indexOf(h) + ")",
+          "full",
+        ),
+      )
+      .join("") +
+    btn("Birga daraxt ekish", "tab=2;go(2)", "primary full") +
+    "</section>";
+  draw();
+}
+function shop() {
+  modal(
+    "Do‘kon · 🪙 " + s.coins,
+    "<p>Muz kechagi uzilishni qoplaydi. Sizda " +
+      s.ice +
+      " ta muz bor.</p>" +
+      (s.ice ? btn("Kecha uchun muz ishlatish", "freeze()", "full") : "") +
+      goods
+        .map(
+          (g, i) =>
+            '<article class="row"><b>' +
+            g +
+            "</b><button " +
+            (s.coins < prices[i] || s.items.includes(i) ? "disabled" : "") +
+            ' onclick="buy(' +
+            i +
+            ')">' +
+            (s.items.includes(i) ? "Olindi" : prices[i] + " 🪙") +
+            "</button></article>",
+        )
+        .join(""),
+  );
+}
+function buy(i) {
+  if (s.coins < prices[i] || s.items.includes(i)) return;
+  s.coins -= prices[i];
+  if (i) s.items.push(i);
+  else s.ice++;
+  save();
+  go(1);
+  shop();
+}
+function freeze() {
+  let k = day(-1);
+  if (!s.ice || s.frozen.includes(k) || !stats(k).n || stats(k).p === 100)
+    return error(Error("Kecha uchun muz kerak emas"));
+  s.ice--;
+  s.frozen.push(k);
+  save();
+  go();
+}
+function report() {
+  main.innerHTML =
+    "<h1>Statistika</h1><section><h2>Oxirgi 7 kun</h2>" +
+    seq(7)
+      .map((i) => {
+        let a = stats(day(i - 6));
+        return (
+          '<div class="row"><b>' +
+          week[date(i - 6).getDay()] +
+          '</b><div class="grow">' +
+          bar(a.p) +
+          "</div>" +
+          a.count +
+          "/" +
+          a.n +
+          "</div>"
+        );
+      })
+      .join("") +
+    '</section><div class="grid">' +
+    [7, 30, 365, 0]
+      .map((n) => {
+        let data = n ? seq(n).map((i) => stats(day(-i))) : [];
+        return (
+          "<article><small>" +
+          (n ? n + " kunlik natija" : "Ketma-ketlik") +
+          "</small><h2>" +
+          (n
+            ? Math.round(
+                (100 * sum(data.map((x) => x.count))) /
+                  (sum(data.map((x) => x.n)) || 1),
+              ) + "%"
+            : streak() + " kun") +
+          "</h2></article>"
+        );
+      })
+      .join("") +
+    "</div><section><h3>Odat kuchi · 30 kun</h3>" +
+    active()
+      .map((h) => {
+        let list = seq(30)
+            .map((i) => day(-i))
+            .filter((k) => due(h, k)),
+          p = Math.round(
+            (100 * list.filter((k) => done(h, k)).length) / (list.length || 1),
+          );
+        return esc(h.name) + " · " + p + "%" + bar(p);
+      })
+      .join("") +
+    "</section>";
+}
+
+function profile() {
+  main.innerHTML =
+    "<h1>Profil</h1><section><h2>" +
+    esc(me ? "@" + me : "Mehmon") +
+    "</h2><p>" +
+    (me
+      ? "Hisob serverda saqlanadi."
+      : "Mehmon ma’lumotlari faqat shu brauzerda saqlanadi.") +
+    "</p>" +
+    (me
+      ? btn("Chiqish", "logout()")
+      : btn("Kirish yoki hisob ochish", "login()", "primary")) +
+    "</section><section><h3>Maxfiylik</h3>" +
+    Object.entries({
+      habits: "Odatlar",
+      tasks: "Kunlik ishlar",
+      stats: "Statistika",
+      garden: "Bog‘im",
+    })
+      .map(
+        ([k, name]) =>
+          `<label>${name}<select onchange="s.privacy['${k}']=this.value;save()">${opts(scopes, s.privacy[k])}</select></label>`,
+      )
+      .join("") +
+    "<small>Alohida odatning sozlamasi ham ruxsat berishi kerak. Tanlanganlarni Tarmoq bo‘limida belgilang.</small></section><section><h3>Arxiv</h3>" +
+    s.habits
+      .map((h, i) =>
+        h.end
+          ? btn(
+              esc(h.name) + " · tiklash",
+              "delete s.habits[" + i + "].end;save();go()",
+              "full",
+            )
+          : "",
+      )
+      .join("") +
+    btn("Ma’lumotlarni yuklab olish", "backup()", "full") +
+    "</section><small>Odatbek · 1-versiya</small>";
+}
+function backup() {
+  let a = document.createElement("a");
+  a.download = "odatbek-" + day() + ".json";
+  a.href = URL.createObjectURL(
+    new Blob([JSON.stringify(s)], { type: "application/json" }),
+  );
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+async function reconnect() {
+  try {
+    let a = await api("session");
+    online = true;
+    if (a.me) {
+      location.reload();
+      return;
+    }
+    login();
+  } catch (e) {
+    modal(
+      "Server kerak",
+      "<p>Tarmoq uchun serverga ulaning. Mehmon rejimida odatlar va bog‘ ishlaydi.</p>" +
+        btn("Qayta ulanish", "login()", "full"),
+    );
+  }
+}
+function login() {
+  if (!online) return reconnect();
+  modal(
+    "Odatbek hisobi",
+    `<form onsubmit="authUser(event)"><label>Login<input required name="user" autocomplete="username" pattern="[a-zA-Z0-9_]{3,24}"></label><label>Parol · kamida 8 belgi<input required type="password" minlength="8" name="password"></label><button value="login" class="primary full">Kirish</button><button value="register" class="full">Hisob ochish</button><p class="muted">Yangi hisobga mehmon odatlari va ishlaringiz ko‘chadi. Mavjud hisobga kirishda mehmon ma’lumotlari shu qurilmada qoladi.</p></form>`,
+  );
+}
+async function authUser(e) {
+  e.preventDefault();
+  const op = e.submitter.value;
+  try {
+    let a = await api(op, Object.fromEntries(new FormData(e.target)));
+    me = a.me;
+    online = true;
+    chat = [];
+    if (op === "register") {
+      save();
+      await saveQueue;
+      if (s.revision) localStorage.removeItem("odat.guest");
+    } else s = a.state || fresh();
+    go();
+  } catch (e) {
+    error(e);
+  }
+}
+async function logout() {
+  try {
+    await saveQueue;
+    await api("logout");
+    me = "";
+    s = JSON.parse(localStorage.getItem("odat.guest") || "null") || fresh();
+    network = null;
+    chat = [];
+    go(0);
+  } catch (e) {
+    error(e);
+  }
+}
+async function social() {
+  main.innerHTML =
+    '<div class="row"><h1>Tarmoq</h1>' + btn("↻ Yangilash", "go()") + "</div>";
+  if (!me) {
+    main.innerHTML +=
+      "<section><h2>Birga daraxt eking</h2><canvas></canvas><p>Do‘stlaringizni kuzatish, yutuq ulashish va marafon boshlash uchun hisobga kiring.</p>" +
+      btn("Hisobga kirish", "login()", "primary full") +
+      "</section>";
+    garden($("main canvas"), 3, [], [], true);
+    return;
+  }
+  main.innerHTML +=
+    '<div class="tabs">' +
+    ["Lenta", "Do‘stlar", "Marafon"]
+      .map((x, i) => btn(x, "tab=" + i + ";go()", i === tab ? "active" : ""))
+      .join("") +
+    '</div><div id="data">Yuklanmoqda…</div>';
+  let target = $("#data");
+  try {
+    await saveQueue;
+    let data = await api("network");
+    if (!target.isConnected) return;
+    network = data;
+    target.innerHTML = [feed, people, pairs][tab]();
+    if (tab === 2)
+      network.pairs.forEach(([id, a, b, title, goal, days, start, marks]) =>
+        garden($("#tree" + id), joint(marks), [], [], true),
+      );
+  } catch (e) {
+    target.textContent = e.message;
+  }
+}
+async function act(op, data) {
+  try {
+    await api(op, data);
+    go(2);
+  } catch (e) {
+    error(e);
+  }
+}
+function feed() {
+  return (
+    btn("＋ Yutuq ulashish", "publish()", "primary full") +
+    (network.posts
+      .map(
+        ([
+          id,
+          user,
+          body,
+          scope,
+          media,
+          likes,
+          comments,
+        ]) => `<article><div class="row">${btn("@" + esc(user), "view('" + user + "')", "plain")}<small>${esc(scopes[scope])}</small></div><p>${esc(body)}</p>
+ ${media ? '<div id="media' + id + '">' + btn("Rasm yoki videoni ochish", "media(" + id + ")") + "</div>" : ""}
+ <div class="row">${btn((JSON.parse(likes).includes(me) ? "❤️" : "♡") + " " + JSON.parse(likes).length, "act('like',{id:" + id + "})")}${btn("Izoh · " + JSON.parse(comments).length, "comment(" + id + ")")}${me === user ? btn("O‘chirish", "act('delete',{id:" + id + "})") : ""}</div>
+ ${JSON.parse(comments)
+   .map(([u, v]) => "<p><b>@" + esc(u) + "</b> " + esc(v) + "</p>")
+   .join("")}</article>`,
+      )
+      .join("") ||
+      "<section>Hali post yo‘q. Birinchi yutug‘ingizni ulashing.</section>")
+  );
+}
+async function media(id) {
+  try {
+    let url = await api("media", { id }),
+      node = document.createElement(
+        url.startsWith("data:video") ? "video" : "img",
+      );
+    node.controls = true;
+    node.src = url;
+    $("#media" + id).replaceChildren(node);
+  } catch (e) {
+    error(e);
+  }
+}
+function comment(id) {
+  modal(
+    "Izoh",
+    `<form onsubmit="event.preventDefault();act('comment',{id:${id},body:this.body.value})"><input name="body" required maxlength="400"><button>Yuborish</button></form>`,
+  );
+}
+function publish() {
+  modal(
+    "Yangi post",
+    `<form onsubmit="sendPost(event)"><textarea name="body" maxlength="1500" placeholder="Bugungi yutug‘im…"></textarea><label>Rasm yoki video · 5 MB gacha<input type="file" name="media" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm"></label><select name="scope">${opts(scopes, "private")}</select><button class="primary full">Ulashish</button></form>`,
+  );
+}
+async function sendPost(e) {
+  e.preventDefault();
+  let d = Object.fromEntries(new FormData(e.target)),
+    f = d.media;
+  if (f.size > 5000000) return error(Error("Fayl 5 MB dan oshdi"));
+  d.media = "";
+  if (f.size) {
+    let r = new FileReader();
+    d.media = await new Promise((resolve) => {
+      r.onload = () => resolve(r.result);
+      r.readAsDataURL(f);
+    });
+  }
+  act("post", d);
+}
+function people() {
+  return (
+    '<input type="search" placeholder="Login bo‘yicha izlash" oninput="document.querySelectorAll(\'[data-user]\').forEach(el=>el.hidden=!el.dataset.user.includes(this.value.toLowerCase()))">' +
+    (network.users
+      .map((u) => {
+        let to = network.follows.find(([a, b]) => a === me && b === u),
+          from = network.follows.find(([a, b]) => a === u && b === me);
+        function follow(label, action) {
+          return btn(
+            label,
+            "act('follow',{user:'" + u + "',action:'" + action + "'})",
+          );
+        }
+        return `<article data-user="${u}"><div class="row">${btn("@" + u, "view('" + u + "')", "plain")}${to ? follow(to[2] ? "Kuzatishni to‘xtatish" : "So‘rovni qaytarish", "cancel") : follow("Kuzatish", "ask")}</div>
+ ${from ? (from[2] ? `<p><label><input type="checkbox" ${s.selected.includes(u) ? "checked" : ""} onchange="selectUser('${u}',this.checked)"> Tanlangan kuzatuvchi</label></p>` + follow("Kuzatuvchini olib tashlash", "remove") : "<p>Sizni kuzatmoqchi</p>" + follow("Qabul qilish", "accept") + follow("Rad etish", "remove")) : ""}</article>`;
+      })
+      .join("") ||
+      "<section>Boshqa foydalanuvchi hali ro‘yxatdan o‘tmagan.</section>")
+  );
+}
+function selectUser(u, flag) {
+  s.selected = s.selected.filter((x) => x !== u);
+  if (flag) s.selected.push(u);
+  save();
+}
+async function view(u) {
+  try {
+    let who = me,
+      a = await api("view", { user: u });
+    if (who !== me || page !== 2) return;
+    modal(
+      "@" + u,
+      (a.garden ? "<canvas></canvas>" : "") +
+        (a.stats
+          ? "<p>Bugun " +
+            Number(a.stats.today) +
+            "% · 🔥 " +
+            Number(a.stats.streak) +
+            " kun</p>"
+          : "") +
+        (a.habits
+          ? "<h3>Odatlar</h3>" +
+            a.habits
+              .filter((h) => !h.end)
+              .map(
+                (h) =>
+                  "<p>" +
+                  esc(h.name) +
+                  " · " +
+                  Number(h.log[day()] || 0) +
+                  " / " +
+                  Number(h.goal) +
+                  " " +
+                  esc(h.unit) +
+                  "</p>",
+              )
+              .join("")
+          : "") +
+        (a.tasks
+          ? "<h3>Bugungi ishlar</h3>" +
+            a.tasks
+              .filter((t) => t.date === day())
+              .map((t) => "<p>" + (t.ok ? "✓ " : "○ ") + esc(t.name) + "</p>")
+              .join("")
+          : "") +
+        (!Object.keys(a).length ? "<p>Profil yopiq</p>" : ""),
+    );
+    if (a.garden)
+      garden(
+        $("#panel canvas"),
+        a.garden.level,
+        a.garden.trees,
+        a.garden.items,
+      );
+  } catch (e) {
+    error(e);
+  }
+}
+const joint = (marks) =>
+  Object.values(JSON.parse(marks)).filter((v) => Object.keys(v).length === 2)
+    .length;
+function pairs() {
+  return (
+    btn("＋ Birga daraxt ekish", "invite()", "primary full") +
+    network.pairs
+      .map(([id, a, b, title, goal, days, start, marks]) => {
+        let n = joint(marks),
+          log = JSON.parse(marks)[network.today] || {},
+          other = me === a ? b : a;
+        function pairBtn(label, action) {
+          return btn(
+            label,
+            "act('pair',{id:" + id + ",action:'" + action + "'})",
+            "full",
+          );
+        }
+        let end =
+          start &&
+          new Date(start).getTime() + days * 86400000 <=
+            new Date(network.today).getTime();
+        return `<section><b>@${other} · ${esc(title)}</b><p>Kuniga ${goal} marta · ${days} kun</p><canvas style="height:200px" id="tree${id}"></canvas>${start ? bar((100 * n) / days) + n + " / " + days + " kun · " + (n === days ? "🏅 Marra!" : end ? "Yakunlandi" : (log[other] ? "Do‘stingiz bajardi" : "Do‘stingiz kutilmoqda") + (log[me] ? "<p>✓ Siz bajardingiz</p>" : pairBtn("Bugun bajardim", "mark"))) : me === b ? pairBtn("Qabul qilish", "accept") : "Taklif yuborildi"}${pairBtn("Bekor qilish", "cancel")}</section>`;
+      })
+      .join("")
+  );
+}
+function invite() {
+  let friends = network.follows
+    .filter(([a, b, ok]) => a === me && ok)
+    .map((r) => r[1]);
+  if (!friends.length)
+    return modal(
+      "Yangi marafon",
+      "<p>Avval kuzatish so‘rovingiz tasdiqlanishi kerak.</p>" +
+        btn("Do‘st izlash", "tab=1;go(2)"),
+    );
+  modal(
+    "Yangi marafon",
+    `<form onsubmit="event.preventDefault();act('invite',Object.fromEntries(new FormData(this)))"><label>Do‘st<select name="user">${opts(Object.fromEntries(friends.map((x) => [x, x])))}</select></label><label>Vazifa<input name="title" value="20 daqiqa kitob o‘qish" maxlength="80" required></label><label>Kuniga necha marta<input type="number" min="1" name="goal" value="1" required></label><label>Muddat (kun)<input name="days" type="number" min="1" max="365" value="30" required></label><button class="primary">Taklif yuborish</button></form>`,
+  );
+}
+function advice(q) {
+  let rows = active()
+    .map((h) => {
+      let keys = seq(7)
+        .map((i) => day(-i))
+        .filter((k) => due(h, k));
+      return { h, n: keys.length, c: keys.filter((k) => done(h, k)).length };
+    })
+    .sort((a, b) => b.n - b.c - (a.n - a.c));
+  if (/maqsad|bosqich|qadam/i.test(q))
+    return (
+      "Maqsad: " +
+      q +
+      "\n1. Bugun 5 daqiqa ajrating.\n2. Keyingi 7 kun shu ishni bir vaqtda takrorlang.\n3. Yakshanba kuni statistikani ko‘rib, 5 kun uddalagan bo‘lsangiz, maqsadni 10 daqiqaga oshiring."
+    );
+  if (!rows.length)
+    return "Birinchi odatingizni qo‘shing. Masalan, nonushtadan keyin 5 daqiqa kitob o‘qish.";
+  if (/reja|tartib/i.test(q))
+    return (
+      "Bugungi reja\n" +
+      (rows
+        .filter((x) => due(x.h, day()) && !done(x.h, day()))
+        .map(
+          ({ h }, i) =>
+            (h.time || ["Ertalab", "Tushda", "Kechqurun"][Math.min(i, 2)]) +
+            " · " +
+            h.name +
+            " — " +
+            h.goal +
+            " " +
+            h.unit,
+        )
+        .join("\n") || "Bugungi vazifalar tugadi.")
+    );
+  let { h, n, c } = rows[0];
+  return (
+    "Oxirgi 7 kun\n" +
+    rows.map((x) => x.h.name + " · " + x.c + "/" + x.n).join("\n") +
+    "\n" +
+    (n > c
+      ? h.name +
+        " uchun avval " +
+        Math.min(h.goal, Math.ceil(h.goal / 3)) +
+        " " +
+        h.unit +
+        "dan boshlang. Qolgan qismini keyinroq bajaring."
+      : "Rejadagi odatlaringiz bajarildi. Ertaga ham shu vaqtda davom eting.")
+  );
+}
+function coach() {
+  modal(
+    "✦ Nurina",
+    `<p class="muted">Mahalliy maslahatlar qoida asosida ishlaydi. AI tanlansa, so‘nggi suhbat va haftalik tahlil serverda sozlangan AI xizmatiga yuboriladi.</p><div id="chat"></div><div class="tabs">${btn("Haftalik tahlil", "ask('Tahlil')")}${btn("Kun tartibi", "ask('Reja')")}</div>
+ <form onsubmit="event.preventDefault();ask(this.q.value);this.reset()"><input name="q" required maxlength="500" placeholder="Maqsad yoki savol"><button class="primary">Yuborish</button></form><label><input type="checkbox" id="ai"> AI xizmatidan foydalanish</label>`,
+  );
+  bubbles();
+}
+function bubbles() {
+  if ($("#chat"))
+    $("#chat").innerHTML = chat
+      .map(
+        (m) =>
+          '<p class="bubble ' +
+          (m.role === "user" ? "mine" : "") +
+          '">' +
+          esc(m.content) +
+          "</p>",
+      )
+      .join("");
+}
+async function ask(q) {
+  let ai = $("#ai").checked,
+    thread = chat;
+  chat.push({ role: "user", content: q });
+  bubbles();
+  let answer = advice(q);
+  if (ai)
+    try {
+      answer = await api("coach", {
+        messages: [
+          ...chat.slice(-6),
+          {
+            role: "user",
+            content: "Haftalik holat: " + advice("") + "\nSavol: " + q,
+          },
+        ],
+      });
+    } catch (e) {
+      answer = e.message + " · Mahalliy tavsiya\n" + answer;
+    }
+  if (thread === chat) {
+    chat.push({ role: "assistant", content: answer });
+    bubbles();
+    if (box.open) box.scrollTop = box.scrollHeight;
+  }
+}
+setInterval(() => {
+  if (day() !== last && !box.open) {
+    last = day();
+    offset = 0;
+    go();
+  }
+  let tm = date().toTimeString().slice(0, 5);
+  for (let h of active())
+    if (
+      h.time === tm &&
+      due(h, day()) &&
+      !done(h, day()) &&
+      h.notified !== day()
+    ) {
+      h.notified = day();
+      toast(h.name);
+      if (window.Notification && Notification.permission === "granted")
+        navigator.serviceWorker?.ready.then((r) => r.showNotification(h.name));
+    }
+}, 15000);
+$("#wallet").before($("#coach"));
+$("header").insertAdjacentHTML(
+  "afterend",
+  '<div id="sync" role="alert"></div>',
+);
+if ("serviceWorker" in navigator && location.protocol !== "file:")
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+async function init() {
+  try {
+    let a = await api("session");
+    online = true;
+    me = a.me;
+    if (me) s = a.state || fresh();
+  } catch {}
+  go(0);
+}
+init();
