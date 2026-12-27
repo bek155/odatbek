@@ -1,5 +1,6 @@
 // Keep the newest release first. Both the page and service worker use this list.
 self.ODAT_RELEASES = [
+  ["1.2.0", "Profil va odat rasmlari, bildirishnoma sozlamalari va sinov xabari."],
   ["1.1.2", "Android ilovasini brauzerdan yuklash tugmasi qo‘shildi."],
   [
     "1.1.0",

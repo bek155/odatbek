@@ -176,6 +176,7 @@ function summary() {
   };
 }
 function save() {
+  syncAlarms();
   s.summary = summary();
   if (!me) {
     localStorage.setItem("odat.guest", JSON.stringify(s));
@@ -205,6 +206,8 @@ function go(i = page) {
   box.close();
   $("#wallet").textContent = "🪙 " + s.coins;
   $("#avatar").textContent = (me || "M")[0].toUpperCase();
+  if(photo(s.photo))$("#avatar").innerHTML=photo(s.photo,"Profil");
+  $("#avatar").setAttribute("aria-label","Profil");
   $("nav").innerHTML = names
     .map((n, j) =>
       btn(
@@ -233,7 +236,7 @@ function home() {
    .map((h, i) =>
      !due(h, k)
        ? ""
-       : `<article><div class="row"><span class="symbol">${esc(h.icon)}</span><div class="grow">${btn(esc(h.name), "detail(" + i + ")", "plain")}<br><small>${h.log[k] || 0} / ${h.goal} ${esc(h.unit)} · 🔥 ${streak(h)}</small></div>${btn(done(h, k) ? "✓" : "+", "mark(" + i + "," + offset + ")", done(h, k) ? "primary" : "")}</div>
+       : `<article><div class="row">${photo(h.photo)||'<span class="symbol">'+esc(h.icon)+'</span>'}<div class="grow">${btn(esc(h.name), "detail(" + i + ")", "plain")}<br><small>${h.log[k] || 0} / ${h.goal} ${esc(h.unit)} · 🔥 ${streak(h)}</small></div>${btn(done(h, k) ? "✓" : "+", "mark(" + i + "," + offset + ")", done(h, k) ? "primary" : "")}</div>
  <div class="week">${seq(7)
    .map((j) => {
      let t = offset + j - 6,
@@ -289,7 +292,7 @@ function edit(i, book = false) {
     `<form onsubmit="update(event,${i})"><label>Nomi<input required maxlength="50" name="title" value="${esc(h.name)}"></label><label>Belgi<select name="icon">${opts(Object.fromEntries(["🌱", "📖", "🏃", "💧", "🕌", "💪", "🎓", "🌙", "☀️", "🇩🇪"].map((v) => [v, v])), h.icon)}</select></label>
  <div class="grid"><label>Maqsad<input type="number" name="goal" min=".1" max="100000" step=".1" required value="${h.goal}"></label><label>Birlik<select name="unit">${opts(Object.fromEntries(["marta", "daqiqa", "km", "litr", "sahifa", "so‘z", "qadam"].map((x) => [x, x])), h.unit)}</select></label></div>
  <div class="week">${[1, 2, 3, 4, 5, 6, 0].map((j) => "<label>" + week[j] + '<br><input type="checkbox" name="days" value="' + j + '" ' + (h.days.includes(j) ? "checked" : "") + "></label>").join("")}</div>
- <label>Eslatma · ilova ochiq bo‘lganda<input type="time" name="time" value="${esc(h.time)}"></label>
+ ${choosePhoto(h.photo)}<label>Eslatma · ${nativeAlerts?"telefon bildirishnomasi":"ilova ochiq bo‘lganda"}<input type="time" name="time" value="${esc(h.time)}"></label>
  <label>Kim ko‘radi?<select name="scope">${opts({ "": "Profil sozlamasi", ...scopes }, h.scope || "")}</select></label>
  <button class="full primary">Saqlash</button></form>`,
   );
@@ -308,6 +311,7 @@ function update(e, i) {
     }),
     days,
     name,
+    photo:e.target.querySelector(".preview img")?.src||"",
     icon: f.get("icon"),
     goal: +f.get("goal"),
     unit: f.get("unit"),
@@ -316,8 +320,7 @@ function update(e, i) {
   };
   if (i < 0) s.habits.push(h);
   else s.habits[i] = h;
-  if (h.time && window.Notification && Notification.permission === "default")
-    Notification.requestPermission().catch(() => {});
+  if(h.time&&!muted()&&(nativeAlerts||window.Notification?.permission==="default"))requestAlerts(false);
   offset = 0;
   save();
   go(0);
@@ -544,6 +547,9 @@ function profile() {
       .join("") +
     btn("Ma’lumotlarni yuklab olish", "backup()", "full") +
     "</section>" + updates.card();
+ main.insertAdjacentHTML("beforeend",notificationCard())
+ main.querySelector("section").insertAdjacentHTML("afterbegin",choosePhoto(s.photo,true))
+ refreshAlerts()
 }
 function backup() {
   let a = document.createElement("a");
@@ -929,6 +935,99 @@ async function ask(q) {
     if (box.open) box.scrollTop = box.scrollHeight;
   }
 }
+const nativeAlerts = window.OdatAlerts;
+function photo(value,alt="Rasm"){
+ return typeof value==="string"&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(value)?'<img class="thumb" src="'+value+'" alt="'+alt+'">':''
+}
+function choosePhoto(value,profile=false){
+ return `<div class="photo-field" data-profile="${profile}"><div class="preview">${photo(value)}</div>
+ <label class="pick">${profile?'Profil rasmi':'Rasm qo‘shish'}<input type="file" accept="image/jpeg,image/png,image/webp" onchange="readPicture(this)"></label>
+ <button type="button" onclick="removePicture(this)" ${value?'':'hidden'}>Olib tashlash</button></div>`
+}
+function removePicture(button){
+ const field=button.closest(".photo-field")
+ field.querySelector(".preview").replaceChildren()
+ field.querySelector("input").value=""
+ button.hidden=true
+ if(field.dataset.profile==="true"){delete s.photo;save();go(4)}
+}
+async function readPicture(el){
+ const file=el.files[0];if(!file)return
+ const field=el.closest(".photo-field"),profile=field.dataset.profile==="true"
+ const submit=field.closest("form")?.querySelector("button.primary")
+ if(submit)submit.disabled=true
+ el.disabled=true
+ let url
+ try{
+  if(file.size>20000000||!['image/jpeg','image/png','image/webp'].includes(file.type))throw Error()
+  const img=new Image()
+  url=URL.createObjectURL(file);img.src=url;await img.decode()
+  if(!field.isConnected)return
+  const canvas=document.createElement("canvas"),size=profile?256:160
+  canvas.width=canvas.height=size
+  let ctx=canvas.getContext("2d"),w=img.naturalWidth,h=img.naturalHeight,d=Math.min(w,h)
+  ctx.fillStyle='#e5f8ee';ctx.fillRect(0,0,size,size)
+  ctx.drawImage(img,(w-d)/2,(h-d)/2,d,d,0,0,size,size)
+  const src=canvas.toDataURL('image/jpeg',.78)
+  if(JSON.stringify(s).length+src.length>800000){toast("Joy yetmayapti. Eski rasmlardan birini olib tashlang.");return}
+  if(profile){s.photo=src;save();go(4);toast("Profil rasmi saqlandi")}
+  else{field.querySelector('.preview').innerHTML=photo(src);field.querySelector('button').hidden=false}
+ }catch{error(Error('20 MB gacha JPG, PNG yoki WebP rasm tanlang.'))}
+ finally{if(url)URL.revokeObjectURL(url);if(submit)submit.disabled=false;el.disabled=false}
+}
+let browserPermission;
+function hasAlerts(){
+ return (browserPermission?.state||window.Notification?.permission)==="granted"
+}
+if(!nativeAlerts&&window.Notification&&navigator.permissions){
+ navigator.permissions.query({name:"notifications"}).then(result=>{
+  browserPermission=result
+  result.onchange=refreshAlerts
+  refreshAlerts()
+ }).catch(()=>{})
+}
+function notificationCard(){
+ return '<section><h3>Bildirishnomalar</h3><p id="alertState" class="muted"></p><button onclick="requestAlerts(true)" class="primary full">Sinov bildirishnomasi</button><button onclick="toggleAlerts()" class="full" id="toggleAlerts"></button></section>'
+}
+function muted(){return localStorage.getItem("odat.muted")==="1"}
+function refreshAlerts(){
+ let on=nativeAlerts?nativeAlerts.enabled():hasAlerts()
+ if(nativeAlerts)syncAlarms()
+ const label=$('#alertState');if(!label)return
+ label.textContent=(muted()?"Eslatmalar o‘chiq. ":on?"Ruxsat berilgan. ":"Bildirishnomaga ruxsat kerak. ")+(nativeAlerts?"Odat vaqtini tanlang. Android quvvatni tejaganda eslatma kechikishi mumkin.":"Brauzerda eslatma uchun ilovani ochiq qoldiring.")
+ $('#toggleAlerts').textContent=muted()||!on?"Eslatmalarni yoqish":"Eslatmalarni o‘chirish"
+}
+function toggleAlerts(){
+ const allowed=nativeAlerts?nativeAlerts.enabled():hasAlerts()
+ if(muted()||!allowed){localStorage.removeItem("odat.muted");requestAlerts(false)}
+ else localStorage.setItem("odat.muted","1")
+ refreshAlerts()
+}
+async function requestAlerts(test){
+ if(nativeAlerts){nativeAlerts.request(test);return}
+ if(!window.Notification){toast("Brauzer bildirishnomani qo‘llamaydi");return}
+ try{
+ const permission=hasAlerts()?"granted":await Notification.requestPermission()
+ if(permission!=="granted")return toast("Sayt sozlamalaridan bildirishnomaga ruxsat bering")
+ if(test)await webAlert("Sinov bildirishnomasi","test")
+ }catch{toast("Bildirishnomani yuborib bo‘lmadi")}
+ finally{refreshAlerts()}
+}
+async function webAlert(text,tag){
+ const reg=await navigator.serviceWorker?.getRegistration()
+ if(reg?.active)await reg.showNotification("Odatbek",{body:text,tag})
+ else new Notification("Odatbek",{body:text,tag})
+}
+function syncAlarms(){
+ if(!nativeAlerts)return
+ const tomorrow=new Date();tomorrow.setHours(24,0,0,0)
+ const entries=muted()?[]:active().filter(h=>h.time).map(h=>{
+  const [hour,min]=h.time.split(':').map(Number)
+  return {name:h.name,minute:hour*60+min,mask:h.days.reduce((m,d)=>m|(1<<d),0),skipUntil:done(h,day())?tomorrow.getTime():0}
+ })
+ nativeAlerts.schedule(JSON.stringify(entries))
+}
+
 setInterval(() => {
   if (day() !== last && !box.open) {
     last = day();
@@ -938,15 +1037,15 @@ setInterval(() => {
   let tm = date().toTimeString().slice(0, 5);
   for (let h of active())
     if (
-      h.time === tm &&
+      !nativeAlerts && !muted() && h.time === tm &&
       due(h, day()) &&
       !done(h, day()) &&
       h.notified !== day()
     ) {
       h.notified = day();
       toast(h.name);
-      if (window.Notification && Notification.permission === "granted")
-        navigator.serviceWorker?.ready.then((r) => r.showNotification(h.name));
+      if (hasAlerts())
+        webAlert(h.name,h.id+day()).catch(()=>{});
     }
 }, 15000);
 $("#wallet").before($("#coach"));
