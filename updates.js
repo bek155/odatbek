@@ -19,6 +19,13 @@ const updates = (() => {
     return `<section id="releases"><div class="row"><h3>Yangilanishlar</h3><b>v${version}</b></div>
   <p class="muted" id="updateStatus" role="status">${status || "Avtomatik tekshiruv yoqilgan"}</p>
   <button class="full primary" onclick="updates.check(true)">Yangilash</button>
+  <div class="android-install">
+    <div class="row"><strong>Android ilovasi</strong><small>APK · 1.1.1</small></div>
+    <p class="muted">Android 8 yoki yangiroq · 29 KB. Kundalik telefonda alohida saqlanadi.</p>
+    <a class="install-apk" href="./downloads/Odatbek-1.1.1.apk" download="Odatbek-1.1.1.apk">↓ Ilovani o‘rnatish</a>
+    <p class="muted">Yuklangan APK faylini ochib, «O‘rnatish»ni bosing.</p>
+    <a class="apk-alt" href="https://raw.githubusercontent.com/bek155/odatbek/main/downloads/Odatbek-1.1.1.apk">GitHub orqali yuklash</a>
+  </div>
   <details style="margin-top:14px"><summary>Versiyalar tarixi</summary>
   ${releases.map(([v, n]) => "<p><b>v" + v + "</b> · " + n + "</p>").join("")}</details></section>`;
   }

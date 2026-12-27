@@ -450,3 +450,8 @@ header {
     background: #102d28ef;
   }
 }
+
+.android-install{margin-top:20px;border-block:1px solid #89ae9e66;padding:16px 0}
+.android-install strong{font-size:17px;letter-spacing:-.3px}
+.install-apk{display:block;border-radius:15px;background:#dafa97;color:#10372e;text-decoration:none;text-align:center;padding:13px 8px;font-size:16px;font-weight:700}
+.apk-alt{font-size:14px;color:inherit;text-underline-offset:3px}
