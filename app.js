@@ -228,43 +228,30 @@ function draw() {
 }
 function home() {
   const k = day(offset),
-    { p, n, count: c } = stats(k);
-  main.innerHTML = `<div class="row"><div><small>${date(offset).getDate() + "-" + ["yanvar", "fevral", "mart", "aprel", "may", "iyun", "iyul", "avgust", "sentabr", "oktabr", "noyabr", "dekabr"][date(offset).getMonth()] + ", " + ["yakshanba", "dushanba", "seshanba", "chorshanba", "payshanba", "juma", "shanba"][date(offset).getDay()]}</small><h1>${offset ? "Kundalik" : "Bugungi odatlar"}</h1></div>${btn("＋ Odat", "edit(-1)", "primary")}</div>
- <section class="hero"><canvas aria-label="Bog‘"></canvas><div><small>${n ? n + " tadan " + c + " tasi" : "Ilk niholni eking"}</small><h2>${p}%</h2>${bar(p)}${btn("Bog‘im →", "go(1)")}</div></section>
- <div class="row"><button onclick="offset--;go()">‹</button><b>${offset ? esc(k) : "Bugun"} · 🔥 ${streak()} kun</b><button onclick="offset++;go()" ${offset ? "" : "disabled"}>›</button></div>
- <div class="cards" style="margin-top:13px">${s.habits
-   .map((h, i) =>
-     !due(h, k)
-       ? ""
-       : `<article><div class="row">${photo(h.photo)||'<span class="symbol">'+esc(h.icon)+'</span>'}<div class="grow">${btn(esc(h.name), "detail(" + i + ")", "plain")}<br><small>${h.log[k] || 0} / ${h.goal} ${esc(h.unit)} · 🔥 ${streak(h)}</small></div>${btn(done(h, k) ? "✓" : "+", "mark(" + i + "," + offset + ")", done(h, k) ? "primary" : "")}</div>
- <div class="week">${seq(7)
-   .map((j) => {
-     let t = offset + j - 6,
-       l = day(t);
-     return (
-       "<button " +
-       (!due(h, l) ? "disabled" : "") +
-       ' class="' +
-       (done(h, l) ? "done " : "") +
-       (t === 0 ? "today" : "") +
-       '" onclick="mark(' +
-       i +
-       "," +
-       t +
-       ')">' +
-       week[date(t).getDay()] +
-       "<span>" +
-       (done(h, l) ? "✓" : date(t).getDate()) +
-       "</span></button>"
-     );
-   })
-   .join("")}</div>${noteLink(i,k)}</article>`,
-   )
-   .join("")}</div>
+    { n, count: c } = stats(k);
+  const days=seq(7).map(j=>offset+j-6)
+  const list=s.habits.map((h,i)=>({h,i})).filter(({h})=>due(h,k))
+  const when=date(offset)
+  const stamp=when.getDate()+"-"+["yanvar","fevral","mart","aprel","may","iyun","iyul","avgust","sentabr","oktabr","noyabr","dekabr"][when.getMonth()]
+  main.innerHTML = `<div class="row simple-head">
+   <h1>Odatlar</h1>${btn("＋ Odat","edit(-1)","primary")}</div>
+   <div class="row simple-date"><button aria-label="Oldingi kun" onclick="offset--;go()">‹</button>
+   <button class="plain" onclick="offset=0;go()">${offset?stamp+' · Bugunga qaytish':'Bugun, '+stamp}</button>
+   <button aria-label="Keyingi kun" onclick="offset++;go()" ${offset?'':'disabled'}>›</button></div>
+   ${n?`<div class="habit-sheet"><div class="matrix dates"><small>${c} / ${n} bajarildi</small>${days.map(t=>`<span>${week[date(t).getDay()]}<b>${date(t).getDate()}</b></span>`).join('')}</div>
+    ${list.map(({h,i})=>`<article class="matrix row">
+      <div class="habit-name">
+        <div class="name-line">${photo(h.photo)||'<span>'+esc(h.icon)+'</span>'}${btn(esc(h.name),"detail("+i+")","plain")}</div>
+        <small>${h.log[k]||0}/${h.goal} ${esc(h.unit)}</small>
+        ${noteLink(i,k)}
+      </div>
+      ${days.map(t=>{
+        const key=day(t),enabled=due(h,key),checked=done(h,key)
+        return `<button type="button" class="tick" ${enabled?'':'disabled'} aria-label="${esc(h.name)} · ${key}" aria-pressed="${checked}" onclick="mark(${i},${t})">${!enabled?'–':checked?'✓':h.log[key]?'◔':'○'}</button>`
+      }).join('')}</article>`).join('')}</div>`:''}
  ${!n ? '<section><b>Bu kunga odat belgilanmagan</b><p class="muted">Har kuni kichik bir qadamdan boshlang.</p>' + (!offset ? btn("📖 Kitob o‘qish · 20 daqiqa", "edit(-1,true)", "full") + btn("＋ Yangi odat", "edit(-1)", "primary full") : btn("Bugunga qaytish", "offset=0;go()")) + "</section>" : ""}
  <section><h3>Kunlik ishlar</h3>${s.tasks.map((t, i) => (t.date === k ? '<div class="row">' + btn((t.ok ? "✅ " : "○ ") + esc(t.name), "s.tasks[" + i + "].ok=!s.tasks[" + i + "].ok;save();go()", "plain") + btn("×", "s.tasks.splice(" + i + ",1);save();go()") + "</div>" : "")).join("")}
  <form onsubmit="task(event)"><input required maxlength="80" name="title" placeholder="Masalan, kutubxonaga borish"><div class="row"><select name="scope">${opts({ "": "Profil sozlamasi", ...scopes }, "")}</select><button>Qo‘shish</button></div></form></section>`;
-  draw();
 }
 function task(e) {
   e.preventDefault();

@@ -471,3 +471,35 @@ img.thumb,article img.thumb{display:block;width:48px;height:48px;object-fit:cove
 .note-preview{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .note-history{padding:12px 0}.note-history summary{cursor:pointer;font-weight:650}
 #noteText{resize:vertical;line-height:1.5;margin-bottom:3px}
+.simple-head h1{font-size:27px;margin:0;letter-spacing:-1px}
+.simple-date{margin:10px 0}
+.simple-date button:not(.plain){font-size:22px;line-height:1;padding:8px 14px}
+.habit-sheet{border-radius:18px;background:#ffffffda;overflow:hidden;margin:10px 0}
+.matrix,.matrix.row{display:grid;grid-template-columns:minmax(0,1fr) repeat(7,clamp(30px,8.2vw,64px));align-items:center;gap:0;padding:10px 6px;margin:0;border:none;border-radius:0;background:none;box-shadow:none}
+.matrix.dates{background:#ecf6ef;color:#47695f;text-align:center;font-size:11px;line-height:1.3}
+.dates small{text-align:left;padding-left:6px}
+.dates b{display:block;font-size:14px}
+.matrix>:last-child{color:#046140;font-weight:800}
+.matrix.row{border-top:1px solid #86ae972e}
+.habit-name{padding:0 4px;overflow:hidden}
+.name-line{display:flex;align-items:center;gap:4px}
+.name-line .plain{font-size:14px;line-height:1.25;padding:3px 0;white-space:normal;overflow-wrap:anywhere}
+.name-line img.thumb{width:22px;height:22px;border-radius:7px}
+.habit-name small{font-size:11px;display:block}
+.habit-name .note-link{padding:3px 0;background:none;color:#206c53;margin:0;font-size:11px}
+.habit-name .note-preview{display:block;margin:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.matrix button.tick{padding:0;background:none;font:22px/44px system-ui;border-radius:10px;color:#769389}
+.matrix .tick:disabled{font-size:15px;opacity:.5}
+.matrix .tick[aria-pressed=true]{font-weight:800;color:#058351}
+.matrix .tick:last-child:enabled{background:#ddf6e5;color:#086944}
+.matrix .tick:last-child[aria-pressed=true]{background:#076543;color:white}
+@media(max-width:440px){
+ .matrix,.matrix.row{grid-template-columns:minmax(0,1fr) repeat(5,clamp(32px,11vw,48px))}
+ .matrix>:nth-child(2),.matrix>:nth-child(3){display:none}
+}
+@media(prefers-color-scheme:dark){
+ .habit-sheet{background:#204139}.matrix.dates{background:#244a42;color:#d3f6df}
+ .matrix>:last-child,.matrix .tick[aria-pressed=true],.habit-name .note-link{color:#89efbb}
+ .matrix .tick{color:#a0b8ac}
+}
+main form .row button{flex-shrink:0;white-space:nowrap} main form .row select{margin:0}
