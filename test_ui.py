@@ -28,6 +28,10 @@ with sync_playwright() as p:
 
     click("📖 Kitob o‘qish · 20 daqiqa")
     click("Saqlash")
+    click("✎ Izoh qo‘shish")
+    a.fill("#noteText", "private-note-123")
+    click("Izohni saqlash")
+    assert a.evaluate("s.coins===0 && stats(day()).count===0")
     a.locator("article .row button").last.click()
     click("Saqlash")
     a.reload()
@@ -83,6 +87,8 @@ with sync_playwright() as p:
     a = second
     click("@a" + x)
     a.locator("dialog").get_by_text("Kitob o‘qish", exact=False).wait_for()
+    view = a.evaluate("user=>api('view',{user})","a"+x)
+    assert "private-note-123" not in str(view) and "notes" not in view["habits"][0]
     a.keyboard.press("Escape")
     click("Marafon")
     click("＋ Birga daraxt ekish")

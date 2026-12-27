@@ -20,7 +20,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as p:
     with page.expect_download() as download:
         page.get_by_role("link", name="Ilovani o‘rnatish").click()
     apk = download.value
-    assert apk.suggested_filename == "Odatbek-1.2.0.apk"
+    assert apk.suggested_filename == "Odatbek-1.2.1.apk"
     assert apk.path().read_bytes() == (server.ROOT / "downloads" / apk.suggested_filename).read_bytes()
     assert page.evaluate("document.body.scrollWidth<=innerWidth")
     print("APK download PASS")

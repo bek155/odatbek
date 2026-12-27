@@ -297,11 +297,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = self.path.split("?")[0].strip("/") or "index.html"
-        if path == "downloads/Odatbek-1.2.0.apk" and (ROOT / path).is_file():
+        if path == "downloads/Odatbek-1.2.1.apk" and (ROOT / path).is_file():
             data = (ROOT / path).read_bytes()
             self.send_response(200)
             self.send_header("Content-Type", "application/vnd.android.package-archive")
-            self.send_header("Content-Disposition", 'attachment; filename="Odatbek-1.2.0.apk"')
+            self.send_header("Content-Disposition", 'attachment; filename="Odatbek-1.2.1.apk"')
             self.send_header("Content-Length", str(len(data)))
             self.send_header("X-Content-Type-Options", "nosniff")
             self.end_headers()

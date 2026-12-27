@@ -258,7 +258,7 @@ function home() {
        "</span></button>"
      );
    })
-   .join("")}</div></article>`,
+   .join("")}</div>${noteLink(i,k)}</article>`,
    )
    .join("")}</div>
  ${!n ? '<section><b>Bu kunga odat belgilanmagan</b><p class="muted">Har kuni kichik bir qadamdan boshlang.</p>' + (!offset ? btn("📖 Kitob o‘qish · 20 daqiqa", "edit(-1,true)", "full") + btn("＋ Yangi odat", "edit(-1)", "primary full") : btn("Bugunga qaytish", "offset=0;go()")) + "</section>" : ""}
@@ -325,6 +325,47 @@ function update(e, i) {
   save();
   go(0);
 }
+// One private note for each habit and local calendar date.
+function noteLink(i,k){
+  const value=s.habits[i].notes?.[k]||"";
+  return `<button type="button" class="note-link" onclick="editNote(${i},'${k}')"><span>✎ ${value?'Izohni tahrirlash':'Izoh qo‘shish'}</span>${value?'<span class="note-preview">'+esc(value)+'</span>':''}</button>`;
+}
+function noteHistory(i){
+  const h=s.habits[i], dates=Object.keys(h.notes||{}).filter(k=>/^\d{4}-\d{2}-\d{2}$/.test(k)).sort().reverse();
+  if(!dates.length)return "";
+  return `<details class="note-history"><summary>Izohlar tarixi · ${dates.length}</summary>${dates.map(k=>`<button type="button" class="note-link" onclick="editNote(${i},'${k}')"><b>${k} · ${done(h,k)?'Bajarildi':'Bajarilmadi'}</b><span class="note-text">${esc(h.notes[k])}</span></button>`).join('')}</details>`
+}
+function editNote(i,k){
+  const h=s.habits[i],value=h.notes?.[k]||"",ok=done(h,k);
+  modal(h.name,`<p class="muted">${k} · ${ok?'✓ Bajarildi':'○ Bajarilmadi'}</p>
+   <form id="noteForm" onsubmit="storeNote(event,${i},'${k}')">
+   <label for="noteText">Shaxsiy izoh</label>
+   <textarea id="noteText" rows="5" maxlength="1000" required placeholder="${ok?'Nima yaxshi chiqdi?':'Nima to‘sqinlik qildi? Ertaga nimani o‘zgartirasiz?'}" oninput="document.getElementById('noteCount').textContent=this.value.length">${esc(value)}</textarea>
+   <div class="row"><small>Faqat sizga ko‘rinadi</small><small><span id="noteCount">${value.length}</span> / 1000</small></div>
+   <button class="primary full">Izohni saqlash</button></form>
+   ${value?`<button class="full" onclick="this.hidden=true;document.getElementById('deleteNote').hidden=false">Izohni o‘chirish</button>
+   <div id="deleteNote" hidden><p>Shu kundagi izoh o‘chirilsinmi?</p>
+   <button onclick="storeNote(null,${i},'${k}')">Ha, o‘chirish</button>
+   <button onclick="this.parentElement.hidden=true;this.parentElement.previousElementSibling.hidden=false">Bekor qilish</button></div>`:''}`);
+}
+function storeNote(event,i,k){
+  event?.preventDefault();
+  const value=event?$("#noteText").value.trim():"",h=s.habits[i],previous=h.notes;
+  if(event&&!value)return error(Error("Izoh matnini kiriting."));
+  h.notes={...previous};
+  if(value)h.notes[k]=value;else delete h.notes[k];
+  try{
+    if(me && new TextEncoder().encode(JSON.stringify(s)).length>890000&&value)throw Error();
+    save();
+  }catch{
+    h.notes=previous;
+    return error(Error("Saqlash uchun joy yetmadi. Izohni qisqartiring yoki eski rasmni olib tashlang."));
+  }
+  go();
+  if(!me)toast(value?"Izoh saqlandi":"Izoh o‘chirildi");
+  else saveQueue.then(()=>{if(!$("#sync").textContent)toast(value?"Izoh saqlandi":"Izoh o‘chirildi")});
+}
+
 function detail(i) {
   let h = s.habits[i],
     n = count(h);
@@ -332,6 +373,7 @@ function detail(i) {
     h.name,
     `<canvas style="height:190px"></canvas><p>${n} kun bajarildi · 🔥 ${streak(h)} kun</p>${bar(Math.min((n / 21) * 100, 100))}
  ${h.unit === "daqiqa" && due(h, day()) ? btn("◷ Taymer · " + h.goal + " daqiqa", "startTimer(" + i + ")", "primary full") : ""}
+ ${noteHistory(i)}
  ${btn("Tahrirlash", "edit(" + i + ")", "full")}${btn("Arxivlash", "s.habits[" + i + "].end=day();save();go()", "full")}`,
   );
   garden($("#panel canvas"), n, []);
