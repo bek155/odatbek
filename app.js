@@ -11,8 +11,11 @@ const esc = (v) =>
     .replaceAll("'", "&#39;");
 const seq = (n) => Array.from({ length: n }, (_, i) => i),
   sum = (a) => a.reduce((x, y) => x + y, 0);
+const calendarFormatter=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Tashkent",year:"numeric",month:"2-digit",day:"2-digit"});
 function date(n = 0) {
-  const d = new Date();
+  const parts=calendarFormatter.formatToParts(new Date());
+  const get=t=>Number(parts.find(x=>x.type===t).value);
+  const d=new Date(get("year"),get("month")-1,get("day"),12);
   d.setDate(d.getDate() + n);
   return d;
 }
@@ -66,8 +69,23 @@ function fresh() {
     coins: 0,
   };
 }
-let me = "",
-  s = JSON.parse(localStorage.getItem("odat.guest") || "null") || fresh(),
+function readLocal(key, fallback=null) {
+  try { return JSON.parse(localStorage.getItem(key)||"null") ?? fallback; }
+  catch { return fallback; }
+}
+function hydrate(data) {
+  const state={...fresh(),...data};
+  for(const h of state.habits) {
+    h.rules ||= [{from:h.start,goal:h.goal,days:[...h.days],unit:h.unit}];
+    h.pauses ||= [];
+  }
+  return state;
+}
+let cached=readLocal("odat.account"),
+  me = cached?.owner || "",
+  s = hydrate(cached?.state || readLocal("odat.guest",fresh())),
+  pendingSave=!!cached?.pending, writeId=cached?.writeId||"", generation=0, syncRunning=false, syncConflict=false,
+  filterText="", filterCategory="", sortHabits="default",
   page = 0,
   offset = 0,
   network = null,
@@ -128,6 +146,7 @@ async function sendRequest(op, data) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(data),
+      ...(typeof AbortSignal!=="undefined"&&AbortSignal.timeout?{signal:AbortSignal.timeout(45000)}:{}),
     });
   } catch {
     throw Error("Server bilan aloqa yo‘q");
@@ -138,11 +157,10 @@ async function sendRequest(op, data) {
   if (!r.ok) throw Error(a.error);
   return a;
 }
-const due = (h, k) =>
-  h.start <= k &&
-  (!h.end || h.end > k) &&
-  h.days.includes(new Date(k + "T12:00").getDay());
-const done = (h, k) => (h.log[k] || 0) >= h.goal;
+const ruleAt=(h,k)=> (h.rules||[]).filter(r=>r.from<=k).sort((a,b)=>b.from.localeCompare(a.from))[0]||h;
+const due=(h,k)=>h.start<=k&&(!h.end||h.end>k)&&!(h.pauses||[]).some(r=>r.from<=k&&(!r.to||k<r.to))&&ruleAt(h,k).days.includes(new Date(k+"T12:00").getDay());
+const done=(h,k)=> (h.log[k]||0)>=ruleAt(h,k).goal;
+const goalAt=(h,k)=>ruleAt(h,k).goal;
 function stats(k) {
   let a = s.habits.filter((h) => due(h, k)),
     count = a.filter((h) => done(h, k)).length;
@@ -166,38 +184,60 @@ function streak(h) {
   return n;
 }
 function count(h) {
-  return Object.keys(h.log).filter((k) => done(h, k)).length;
+  return Object.keys(h.log).filter((k) => due(h,k)&&done(h, k)).length;
 }
-const active = () => s.habits.filter((h) => !h.end);
+const active = () => s.habits.filter((h) => !h.end||h.end>day());
 function summary() {
   return {
     stats: { today: stats(day()).p, streak: streak() },
     garden: { level: streak(), trees: active().map(count), items: s.items },
   };
 }
+function persist() {
+  if(me) localStorage.setItem("odat.account",JSON.stringify({owner:me,state:s,pending:pendingSave,writeId}));
+  else localStorage.setItem("odat.guest",JSON.stringify(s));
+}
+function syncStatus(message="") {
+  const el=$("#sync"); if(el) el.textContent=message;
+}
 function save() {
-  syncAlarms();
-  s.summary = summary();
-  if (!me) {
-    localStorage.setItem("odat.guest", JSON.stringify(s));
-    return;
-  }
-  let snapshot = structuredClone(s),
-    who = me,
-    source = s;
-  saveQueue = saveQueue.then(async () => {
-    if (who !== me || source !== s) return;
-    snapshot.revision = source.revision;
-    try {
-      source.revision = await api("save", { state: snapshot, owner: who });
-      $("#sync").textContent = "";
-    } catch (e) {
-      $("#sync").textContent = "Saqlanmadi. " + e.message;
+  syncAlarms();s.summary=summary();
+  if(me){pendingSave=true;generation++;writeId=Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");}
+  try{persist();}catch(e){syncStatus("Qurilma xotirasi to‘la. Zaxira nusxasini hozir yuklab oling!");throw e;}
+  if(me){syncStatus("Qurilmada saqlandi · sinxronizatsiya kutilmoqda");flushSync();}
+}
+function flushSync() {
+  if(!me||!pendingSave||syncRunning||syncConflict||!navigator.onLine)return saveQueue;
+  syncRunning=true;
+  saveQueue=(async()=>{
+    while(me&&pendingSave&&!syncConflict&&navigator.onLine){
+      const owner=me, source=s, gen=generation, snapshot=structuredClone(s), id=writeId;
+      try {
+        const result=await api("save",{owner,state:snapshot,writeId:id});
+        if(owner!==me||source!==s)return;
+        s.revision=typeof result==="number"?result:result.revision;
+        if(result.economy){
+          const e=result.economy;
+          if(gen===generation)Object.assign(s,e);
+          else {s.coins=Math.max(0,s.coins+e.coins-snapshot.coins);s.earned=[...new Set([...e.earned,...s.earned])];}
+          $("#wallet").textContent="🪙 "+s.coins;
+        }
+        if(gen===generation)pendingSave=false;
+        persist();syncStatus(pendingSave?"Qurilmada saqlandi · sinxronizatsiya kutilmoqda":"");
+      }catch(e){
+        syncConflict=/Boshqa qurilmada/.test(e.message);
+        syncStatus(syncConflict?"Ikki qurilmada o‘zgarish bor. Profil → Sinxronizatsiya orqali hal qiling.":"Qurilmada saqlandi. "+e.message);break;
+      }
     }
-  });
+  })().finally(()=>{syncRunning=false;});
+  return saveQueue;
+}
+async function resolveSync(){
+  if(!confirm("Serverdagi holatni tiklashdan oldin mahalliy nusxa yuklab olinadi. Davom etasizmi?"))return;
+  await saveQueue;backup();
+  try{const a=await api("session");if(a.me!==me)throw Error("Avval aynan shu hisobga kiring");s=hydrate(a.state||fresh());pendingSave=false;syncConflict=false;persist();syncStatus();go(4);}catch(e){error(e);}
 }
 function go(i = page) {
-  clearInterval(clock);
   if (page !== i) {
     offset = 0;
     scrollTo(0, 0);
@@ -208,6 +248,7 @@ function go(i = page) {
   $("#avatar").textContent = (me || "M")[0].toUpperCase();
   if(photo(s.photo))$("#avatar").innerHTML=photo(s.photo,"Profil");
   $("#avatar").setAttribute("aria-label","Profil");
+  $("#timerBadge").hidden=!s.runningTimer;
   $("nav").innerHTML = names
     .map((n, j) =>
       btn(
@@ -238,11 +279,12 @@ function home() {
    <div class="row simple-date"><button aria-label="Oldingi kun" onclick="offset--;go()">‹</button>
    <button class="plain" onclick="offset=0;go()">${offset?stamp+' · Bugunga qaytish':'Bugun, '+stamp}</button>
    <button aria-label="Keyingi kun" onclick="offset++;go()" ${offset?'':'disabled'}>›</button></div>
+   ${n?`<div class="habit-filters"><input type="search" id="habitSearch" aria-label="Odatlarni izlash" placeholder="Odat izlash" value="${esc(filterText)}" oninput="filterText=this.value;filterHabits()"><select aria-label="Kategoriya" onchange="filterCategory=this.value;filterHabits()">${opts({"":"Barcha kategoriyalar","Sog‘liq":"Sog‘liq","Ta’lim":"Ta’lim",Ish:"Ish",Shaxsiy:"Shaxsiy",Boshqa:"Boshqa"},filterCategory)}</select><select aria-label="Saralash" onchange="sortHabits=this.value;filterHabits()">${opts({default:"Yaratilgan tartib",name:"Nom bo‘yicha",pending:"Bajarilmaganlar oldin"},sortHabits)}</select></div>`:""}
    ${n?`<div class="habit-sheet"><div class="matrix dates"><small>${c} / ${n} bajarildi</small>${days.map(t=>`<span>${week[date(t).getDay()]}<b>${date(t).getDate()}</b></span>`).join('')}</div>
-    ${list.map(({h,i})=>`<article class="matrix row">
+    ${list.map(({h,i})=>`<article class="matrix row" data-habit="${i}">
       <div class="habit-name">
         <div class="name-line">${photo(h.photo)||'<span>'+esc(h.icon)+'</span>'}${btn(esc(h.name),"detail("+i+")","plain")}</div>
-        <small>${h.log[k]||0}/${h.goal} ${esc(h.unit)}</small>
+        <small>${h.log[k]||0}/${goalAt(h,k)} ${esc(ruleAt(h,k).unit||h.unit)}</small>
         ${noteLink(i,k)}
       </div>
       ${days.map(t=>{
@@ -252,7 +294,9 @@ function home() {
  ${!n ? '<section><b>Bu kunga odat belgilanmagan</b><p class="muted">Har kuni kichik bir qadamdan boshlang.</p>' + (!offset ? btn("📖 Kitob o‘qish · 20 daqiqa", "edit(-1,true)", "full") + btn("＋ Yangi odat", "edit(-1)", "primary full") : btn("Bugunga qaytish", "offset=0;go()")) + "</section>" : ""}
  <section><h3>Kunlik ishlar</h3>${s.tasks.map((t, i) => (t.date === k ? '<div class="row">' + btn((t.ok ? "✅ " : "○ ") + esc(t.name), "s.tasks[" + i + "].ok=!s.tasks[" + i + "].ok;save();go()", "plain") + btn("×", "s.tasks.splice(" + i + ",1);save();go()") + "</div>" : "")).join("")}
  <form onsubmit="task(event)"><input required maxlength="80" name="title" placeholder="Masalan, kutubxonaga borish"><div class="row"><select name="scope">${opts({ "": "Profil sozlamasi", ...scopes }, "")}</select><button>Qo‘shish</button></div></form></section>`;
+ filterHabits();
 }
+function filterHabits(){const rows=[...document.querySelectorAll("[data-habit]")],key=day(offset);for(const el of rows){let h=s.habits[Number(el.dataset.habit)];el.hidden=!h.name.toLowerCase().includes(filterText.toLowerCase())||!!filterCategory&&(h.category||"Boshqa")!==filterCategory;}const parent=rows[0]?.parentElement;rows.sort((a,b)=>{let x=s.habits[Number(a.dataset.habit)],y=s.habits[Number(b.dataset.habit)];return(sortHabits==="name"?x.name.localeCompare(y.name):sortHabits==="pending"?Number(done(x,key))-Number(done(y,key)):0)||Number(a.dataset.habit)-Number(b.dataset.habit)});if(parent)rows.forEach(el=>parent.append(el));}
 function task(e) {
   e.preventDefault();
   let f = new FormData(e.target);
@@ -279,7 +323,7 @@ function edit(i, book = false) {
     `<form onsubmit="update(event,${i})"><label>Nomi<input required maxlength="50" name="title" value="${esc(h.name)}"></label><label>Belgi<select name="icon">${opts(Object.fromEntries(["🌱", "📖", "🏃", "💧", "🕌", "💪", "🎓", "🌙", "☀️", "🇩🇪"].map((v) => [v, v])), h.icon)}</select></label>
  <div class="grid"><label>Maqsad<input type="number" name="goal" min=".1" max="100000" step=".1" required value="${h.goal}"></label><label>Birlik<select name="unit">${opts(Object.fromEntries(["marta", "daqiqa", "km", "litr", "sahifa", "so‘z", "qadam"].map((x) => [x, x])), h.unit)}</select></label></div>
  <div class="week">${[1, 2, 3, 4, 5, 6, 0].map((j) => "<label>" + week[j] + '<br><input type="checkbox" name="days" value="' + j + '" ' + (h.days.includes(j) ? "checked" : "") + "></label>").join("")}</div>
- ${choosePhoto(h.photo)}<label>Eslatma · ${nativeAlerts?"telefon bildirishnomasi":"ilova ochiq bo‘lganda"}<input type="time" name="time" value="${esc(h.time)}"></label>
+ <label>Kategoriya<select name="category">${opts(Object.fromEntries(["Sog‘liq","Ta’lim","Ish","Shaxsiy","Boshqa"].map(x=>[x,x])),h.category||"Boshqa")}</select></label>${choosePhoto(h.photo)}<label>Eslatma · ${nativeAlerts?"telefon bildirishnomasi":"ilova ochiq bo‘lganda"}<input type="time" name="time" value="${esc(h.time)}"></label>
  <label>Kim ko‘radi?<select name="scope">${opts({ "": "Profil sozlamasi", ...scopes }, h.scope || "")}</select></label>
  <button class="full primary">Saqlash</button></form>`,
   );
@@ -298,6 +342,7 @@ function update(e, i) {
     }),
     days,
     name,
+    category:f.get("category"),
     photo:e.target.querySelector(".preview img")?.src||"",
     icon: f.get("icon"),
     goal: +f.get("goal"),
@@ -305,8 +350,13 @@ function update(e, i) {
     time: f.get("time"),
     scope: f.get("scope"),
   };
-  if (i < 0) s.habits.push(h);
-  else s.habits[i] = h;
+  const prior=i<0?null:s.habits[i];
+  h.rules=prior?.rules?structuredClone(prior.rules):[];
+  // Changed goals and weekdays take effect tomorrow; past and today's records stay intact.
+  const effective=prior?day(1):h.start;
+  h.rules=h.rules.filter(r=>r.from<effective);
+  h.rules.push({from:effective,goal:h.goal,days:[...h.days],unit:h.unit});
+  if(i<0)s.habits.push(h);else s.habits[i]=h;
   if(h.time&&!muted()&&(nativeAlerts||window.Notification?.permission==="default"))requestAlerts(false);
   offset = 0;
   save();
@@ -359,49 +409,42 @@ function detail(i) {
   modal(
     h.name,
     `<canvas style="height:190px"></canvas><p>${n} kun bajarildi · 🔥 ${streak(h)} kun</p>${bar(Math.min((n / 21) * 100, 100))}
- ${h.unit === "daqiqa" && due(h, day()) ? btn("◷ Taymer · " + h.goal + " daqiqa", "startTimer(" + i + ")", "primary full") : ""}
+ ${ruleAt(h,day()).unit === "daqiqa" && due(h, day()) ? btn("◷ Taymer · " + goalAt(h,day()) + " daqiqa", "startTimer(" + i + ")", "primary full") : ""}
  ${noteHistory(i)}
- ${btn("Tahrirlash", "edit(" + i + ")", "full")}${btn("Arxivlash", "s.habits[" + i + "].end=day();save();go()", "full")}`,
+ ${btn("Tahrirlash", "edit(" + i + ")", "full")}${btn("Arxivlash", "archiveHabit("+i+")", "full")}`,
   );
   garden($("#panel canvas"), n, []);
 }
+function archiveHabit(i){if(!confirm("Odat arxivlansinmi? Tarixi saqlanadi."))return;let h=s.habits[i];h.end=day(1);save();go();}
+function restoreHabit(i){let h=s.habits[i];if(h.end&&h.end<day())(h.pauses||=[]).push({from:h.end,to:day()});delete h.end;save();go();}
 let clock;
 function startTimer(i) {
-  clearInterval(clock);
-  let h = s.habits[i],
-    end = Date.now() + 60000 * h.goal;
-  modal(
-    h.name,
-    '<h1 id="clock"></h1><p>Taymer shu oynada ishlaydi.</p>' +
-      btn("To‘xtatish", "box.close()"),
-  );
-  function tick() {
-    let t = Math.max(0, Math.ceil((end - Date.now()) / 1000));
-    if (!box.open || !$("#clock")) return clearInterval(clock);
-    $("#clock").textContent =
-      Math.floor(t / 60) + ":" + String(t % 60).padStart(2, "0");
-    if (!t) {
-      clearInterval(clock);
-      record(i, 0, h.goal);
-    }
-  }
-  clock = setInterval(tick, 250);
-  tick();
+  const h=s.habits[i], current=s.runningTimer;
+  if(current&&current.id!==h.id)return toast("Avval faol taymerni yakunlang.");
+  if(!current){s.runningTimer={id:h.id,key:day(),left:goalAt(h,day())*60000,end:Date.now()+goalAt(h,day())*60000};save();}
+  modal(h.name,'<h1 id="clock"></h1><p>Taymer boshqa bo‘limda ham davom etadi.</p>'+btn("Pauza / Davom ettirish","pauseTimer()","full")+btn("To‘xtatish","stopTimer()","full"));
+  $("#timerBadge").hidden=false;tickTimer();
 }
+function pauseTimer(){let t=s.runningTimer;if(!t)return;if(t.end){t.left=Math.max(0,t.end-Date.now());t.end=0;}else t.end=Date.now()+t.left;save();tickTimer();}
+function stopTimer(){delete s.runningTimer;save();box.close();$("#timerBadge").hidden=true;}
+function openTimer(){let i=s.habits.findIndex(h=>h.id===s.runningTimer?.id);if(i>=0)startTimer(i);}
+function tickTimer(){let t=s.runningTimer;if(!t)return;let ms=t.end?Math.max(0,t.end-Date.now()):t.left,seconds=Math.ceil(ms/1000);if($("#clock"))$("#clock").textContent=Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0");if(!ms&&t.end){let i=s.habits.findIndex(h=>h.id===t.id);delete s.runningTimer;if(i>=0){const k=t.key, diff=Math.round((new Date(k+"T12:00")-new Date(day()+"T12:00"))/86400000);record(i,diff,goalAt(s.habits[i],k),true);$("#timerBadge").hidden=true;}else save();}}
+clock=setInterval(tickTimer,500);
 function mark(i, t) {
   let h = s.habits[i],
     k = day(t);
-  if (h.goal === 1 && h.unit === "marta")
+  if (goalAt(h,k) === 1 && ruleAt(h,k).unit === "marta")
     return record(i, t, done(h, k) ? 0 : 1);
   modal(
     h.name,
-    `<form onsubmit="event.preventDefault();record(${i},${t},+this.amount.value)"><label>${k} · ${esc(h.unit)}<input name="amount" type="number" step=".1" min="0" max="1000000" required value="${h.log[k] || h.goal}"></label><button class="primary full">Saqlash</button></form>${btn("Belgini olib tashlash", "record(" + i + "," + t + ",0)", "full")}`,
+    `<form onsubmit="event.preventDefault();record(${i},${t},+this.amount.value)"><label>${k} · ${esc(ruleAt(h,k).unit||h.unit)}<input name="amount" type="number" step=".1" min="0" max="1000000" required value="${h.log[k] || goalAt(h,k)}"></label><button class="primary full">Saqlash</button></form>${btn("Belgini olib tashlash", "record(" + i + "," + t + ",0)", "full")}`,
   );
 }
-function record(i, t, v) {
+function record(i, t, v, timerFinished=false) {
   let h = s.habits[i],
     k = day(t),
     before = s.coins;
+  if(!due(h,k)||k>day()||!Number.isFinite(v)||v<0||v>1000000)return error(Error("Qiymat yaroqsiz"));
   h.log[k] = v;
   function award(id, value) {
     if (!s.earned.includes(id)) {
@@ -420,7 +463,7 @@ function record(i, t, v) {
       if (streak(h) >= n) award(h.id + "milestone" + n, value);
   }
   save();
-  go();
+  if(timerFinished&&box.open&&!$("#clock")){$("#wallet").textContent="🪙 "+s.coins;toast("Taymer yakunlandi");}else go();
   if (s.coins > before)
     toast("+" + (s.coins - before) + " tanga • Bog‘ingiz o‘sdi!");
 }
@@ -548,7 +591,7 @@ function profile() {
       : "Mehmon ma’lumotlari faqat shu brauzerda saqlanadi.") +
     "</p>" +
     (me
-      ? btn("Chiqish", "logout()")
+      ? btn("Chiqish", "logout()")+btn("Qayta kirish","login()","full")
       : btn("Kirish yoki hisob ochish", "login()", "primary")) +
     "</section><section><h3>Maxfiylik</h3>" +
     Object.entries({
@@ -568,17 +611,18 @@ function profile() {
         h.end
           ? btn(
               esc(h.name) + " · tiklash",
-              "delete s.habits[" + i + "].end;save();go()",
+              "restoreHabit("+i+")",
               "full",
             )
           : "",
       )
       .join("") +
-    btn("Ma’lumotlarni yuklab olish", "backup()", "full") +
+    btn("Ma’lumotlarni yuklab olish", "backup()", "full") + (!me?'<label class="import-label">Zaxira nusxasini tiklash<input type="file" accept="application/json,.json" onchange="restoreBackup(this)"></label>':btn("Sinxronizatsiyani tekshirish","flushSync()","full")+btn("Server nusxasini tiklash (zaxira bilan)","resolveSync()","full")+btn("Tiklash kodini yaratish","recoveryCode()","full")+btn("Hisobni o‘chirish","deleteAccount()","full")) + '<label>Ko‘rinish<select onchange="setTheme(this.value)">'+opts({auto:"Tizimga mos",light:"Yorug‘",dark:"Tungi"},localStorage.getItem("odat.theme")||"auto")+'</select></label>' +
     "</section>" + updates.card();
  main.insertAdjacentHTML("beforeend",notificationCard())
  main.querySelector("section").insertAdjacentHTML("afterbegin",choosePhoto(s.photo,true))
  refreshAlerts()
+ updates.refreshApk?.();
 }
 function backup() {
   let a = document.createElement("a");
@@ -589,11 +633,25 @@ function backup() {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
+function setTheme(v){localStorage.setItem("odat.theme",v);document.documentElement.dataset.theme=v;}
+setTheme(localStorage.getItem("odat.theme")||"auto");
+function validBackup(o){
+ const str=(v,n)=>typeof v==="string"&&v.length<=n, num=(v,min,max)=>typeof v==="number"&&Number.isFinite(v)&&v>=min&&v<=max, dt=v=>str(v,10)&&/^\d{4}-\d{2}-\d{2}$/.test(v), days=v=>Array.isArray(v)&&v.length>0&&v.length<=7&&v.every(d=>Number.isInteger(d)&&d>=0&&d<=6), rule=r=>r&&num(r.goal,.1,100000)&&days(r.days)&&str(r.unit,20), dict=v=>v&&typeof v==="object"&&!Array.isArray(v), scopes=["private","selected","friends","all"];
+ return dict(o)&&Array.isArray(o.habits)&&o.habits.length<=250&&Array.isArray(o.tasks)&&o.tasks.length<=4000&&o.habits.every(h=>dict(h)&&str(h.id,100)&&str(h.name,50)&&rule(h)&&dt(h.start)&&(!h.end||dt(h.end))&&dict(h.log)&&Object.entries(h.log).every(([k,v])=>dt(k)&&num(v,0,1000000))&&(!h.rules||Array.isArray(h.rules)&&h.rules.every(r=>rule(r)&&dt(r.from)))&&(!h.pauses||Array.isArray(h.pauses)&&h.pauses.every(r=>dt(r.from)&&dt(r.to)))&&(!h.notes||dict(h.notes)&&Object.entries(h.notes).every(([k,v])=>dt(k)&&str(v,1000))))&&o.tasks.every(t=>dict(t)&&str(t.name,80)&&dt(t.date)&&typeof t.ok==="boolean")&&dict(o.privacy)&&["habits","tasks","garden","stats"].every(k=>scopes.includes(o.privacy[k]))&&Array.isArray(o.selected)&&o.selected.every(v=>str(v,24))&&Array.isArray(o.items)&&o.items.every(i=>Number.isInteger(i)&&i>=1&&i<=5)&&Number.isInteger(o.coins)&&num(o.coins,0,1e9)&&Number.isInteger(o.ice)&&num(o.ice,0,1e6)&&Array.isArray(o.frozen)&&o.frozen.every(dt)&&Array.isArray(o.earned)&&o.earned.every(v=>str(v,200));
+}
+async function restoreBackup(el){
+ try{const f=el.files[0];if(!f||f.size>2000000)throw Error("JSON fayl 2 MB dan kichik bo‘lsin");const obj=JSON.parse(await f.text());if(!validBackup(obj)||!Array.isArray(obj.habits)||!Array.isArray(obj.tasks)||obj.habits.some(h=>!h||typeof h.name!=="string"||typeof h.id!=="string"||!Number.isFinite(h.goal)||h.goal<=0||!Array.isArray(h.days)||!h.log||typeof h.start!=="string")||obj.tasks.some(t=>!t||typeof t.name!=="string"||typeof t.date!=="string"))throw Error("Zaxira fayli yaroqsiz");if(!confirm("Joriy mehmon ma’lumotlari almashtirilsinmi?"))return;backup();let next=hydrate(obj);delete next.revision;delete next.runningTimer;const old=s;s=next;try{save();}catch(e){s=old;throw e;}go(4);toast("Zaxira tiklandi");}catch(e){error(e);}finally{el.value="";}
+}
+async function recoveryCode(){if(!confirm("Yangi tiklash kodi eski kodni bekor qiladi. Davom etasizmi?"))return;try{const a=await api("recovery");modal("Tiklash kodi",`<p>Bu kodni xavfsiz joyga yozib oling. U faqat bir marta ko‘rsatiladi.</p><p><strong>${esc(a.code)}</strong></p>`);}catch(e){error(e);}}
+function resetPassword(){modal("Parolni tiklash",`<form onsubmit="doReset(event)"><label>Login<input name="user" required></label><label>Tiklash kodi<input name="code" required></label><label>Yangi parol<input name="password" minlength="8" type="password" required></label><button class="full primary">Parolni tiklash</button></form>`)}
+async function doReset(e){e.preventDefault();try{await api("reset",Object.fromEntries(new FormData(e.target)));login();toast("Parol yangilandi");}catch(e){error(e);}}
+function deleteAccount(){modal("Hisobni o‘chirish",`<p>Barcha server ma’lumotlari va postlar qaytarib bo‘lmas tarzda o‘chiriladi. Avval zaxira yuklab oling.</p><form onsubmit="confirmDelete(event)"><label>Parol<input name="password" type="password" required></label><button class="full danger">Hisobni butunlay o‘chirish</button></form>`);}
+async function confirmDelete(e){e.preventDefault();try{await saveQueue;await api("deleteAccount",Object.fromEntries(new FormData(e.target)));localStorage.removeItem("odat.account");me="";pendingSave=false;syncConflict=false;s=hydrate(readLocal("odat.guest",fresh()));network=null;chat=[];syncStatus();go(0);}catch(e){error(e);}}
 async function reconnect() {
   try {
     let a = await api("session");
     online = true;
-    if (a.me) {
+    if (a.me && (!me||a.me===me)) {
       location.reload();
       return;
     }
@@ -610,22 +668,26 @@ function login() {
   if (!online) return reconnect();
   modal(
     "Odatbek hisobi",
-    `<form onsubmit="authUser(event)"><label>Login<input required name="user" autocomplete="username" pattern="[a-zA-Z0-9_]{3,24}"></label><label>Parol · kamida 8 belgi<input required type="password" minlength="8" name="password"></label><button value="login" class="primary full">Kirish</button><button value="register" class="full">Hisob ochish</button><p class="muted">Yangi hisobga mehmon odatlari va ishlaringiz ko‘chadi. Mavjud hisobga kirishda mehmon ma’lumotlari shu qurilmada qoladi.</p></form>`,
+    `<form onsubmit="authUser(event)"><label>Login<input required name="user" autocomplete="username" pattern="[a-zA-Z0-9_]{3,24}"></label><label>Parol · kamida 8 belgi<input required type="password" minlength="8" name="password"></label><button value="login" class="primary full">Kirish</button><button value="register" class="full">Hisob ochish</button><p class="muted">Yangi hisobga mehmon odatlari va ishlaringiz ko‘chadi. Mavjud hisobga kirishda mehmon ma’lumotlari shu qurilmada qoladi.</p></form>${btn("Parolni unutdingizmi?","resetPassword()","full")}`,
   );
 }
 async function authUser(e) {
   e.preventDefault();
   const op = e.submitter.value;
   try {
-    let a = await api(op, Object.fromEntries(new FormData(e.target)));
+    const data=Object.fromEntries(new FormData(e.target));
+    if(me&&(op==="register"||data.user.trim().toLowerCase()!==me))throw Error("Boshqa hisobdan oldin joriy hisobdan chiqing.");
+    let a = await api(op,data);
+    const priorOwner=me;
+    if(me&&pendingSave&&me!==a.me)throw Error("Avval eski hisobdagi ma’lumotga zaxira oling.");
     me = a.me;
     online = true;
     chat = [];
     if (op === "register") {
       save();
       await saveQueue;
-      if (s.revision) localStorage.removeItem("odat.guest");
-    } else s = a.state || fresh();
+      if (s.revision&&!pendingSave) localStorage.removeItem("odat.guest");
+    } else if(pendingSave&&priorOwner===a.me){syncConflict=false;await flushSync();} else {s=hydrate(a.state||fresh());pendingSave=false;syncConflict=false;persist();}
     go();
   } catch (e) {
     error(e);
@@ -633,10 +695,12 @@ async function authUser(e) {
 }
 async function logout() {
   try {
-    await saveQueue;
+    await flushSync();
+    if(pendingSave)return error(Error("Saqlanmagan o‘zgarish bor. Avval sinxronizatsiya qiling yoki server nusxasini tiklang."));
     await api("logout");
+    localStorage.removeItem("odat.account");
     me = "";
-    s = JSON.parse(localStorage.getItem("odat.guest") || "null") || fresh();
+    s = hydrate(readLocal("odat.guest",fresh()));syncStatus();
     network = null;
     chat = [];
     go(0);
@@ -699,7 +763,7 @@ function feed() {
           comments,
         ]) => `<article><div class="row">${btn("@" + esc(user), "view('" + user + "')", "plain")}<small>${esc(scopes[scope])}</small></div><p>${esc(body)}</p>
  ${media ? '<div id="media' + id + '">' + btn("Rasm yoki videoni ochish", "media(" + id + ")") + "</div>" : ""}
- <div class="row">${btn((JSON.parse(likes).includes(me) ? "❤️" : "♡") + " " + JSON.parse(likes).length, "act('like',{id:" + id + "})")}${btn("Izoh · " + JSON.parse(comments).length, "comment(" + id + ")")}${me === user ? btn("O‘chirish", "act('delete',{id:" + id + "})") : ""}</div>
+ <div class="row">${btn((JSON.parse(likes).includes(me) ? "❤️" : "♡") + " " + JSON.parse(likes).length, "act('like',{id:" + id + "})")}${btn("Izoh · " + JSON.parse(comments).length, "comment(" + id + ")")}${me === user ? btn("O‘chirish", "act('delete',{id:" + id + "})") : btn("Shikoyat", "reportPost("+id+")")}</div>
  ${JSON.parse(comments)
    .map(([u, v]) => "<p><b>@" + esc(u) + "</b> " + esc(v) + "</p>")
    .join("")}</article>`,
@@ -721,6 +785,7 @@ async function media(id) {
     error(e);
   }
 }
+function reportPost(id){modal("Post haqida shikoyat",`<form onsubmit="event.preventDefault();act('report',{id:${id},reason:this.reason.value})"><textarea required maxlength="300" name="reason" placeholder="Sabab"></textarea><button class="primary full">Yuborish</button></form>`);}
 function comment(id) {
   modal(
     "Izoh",
@@ -761,13 +826,15 @@ function people() {
             "act('follow',{user:'" + u + "',action:'" + action + "'})",
           );
         }
+        if(network.blocked?.includes(u))return `<article data-user="${u}"><b>@${u}</b>${btn("Blokdan chiqarish", "act('block',{user:'"+u+"',action:'remove'})","full")}</article>`;
         return `<article data-user="${u}"><div class="row">${btn("@" + u, "view('" + u + "')", "plain")}${to ? follow(to[2] ? "Kuzatishni to‘xtatish" : "So‘rovni qaytarish", "cancel") : follow("Kuzatish", "ask")}</div>
- ${from ? (from[2] ? `<p><label><input type="checkbox" ${s.selected.includes(u) ? "checked" : ""} onchange="selectUser('${u}',this.checked)"> Tanlangan kuzatuvchi</label></p>` + follow("Kuzatuvchini olib tashlash", "remove") : "<p>Sizni kuzatmoqchi</p>" + follow("Qabul qilish", "accept") + follow("Rad etish", "remove")) : ""}</article>`;
+ ${btn("Bloklash","blockUser('"+u+"')","full")}${from ? (from[2] ? `<p><label><input type="checkbox" ${s.selected.includes(u) ? "checked" : ""} onchange="selectUser('${u}',this.checked)"> Tanlangan kuzatuvchi</label></p>` + follow("Kuzatuvchini olib tashlash", "remove") : "<p>Sizni kuzatmoqchi</p>" + follow("Qabul qilish", "accept") + follow("Rad etish", "remove")) : ""}</article>`;
       })
       .join("") ||
       "<section>Boshqa foydalanuvchi hali ro‘yxatdan o‘tmagan.</section>")
   );
 }
+function blockUser(u){if(confirm("Bu foydalanuvchini bloklaysizmi? Kuzatish va marafonlar bekor qilinadi."))act("block",{user:u});}
 function selectUser(u, flag) {
   s.selected = s.selected.filter((x) => x !== u);
   if (flag) s.selected.push(u);
@@ -1063,7 +1130,7 @@ setInterval(() => {
     offset = 0;
     go();
   }
-  let tm = date().toTimeString().slice(0, 5);
+  let tm = new Date().toTimeString().slice(0, 5);
   for (let h of active())
     if (
       !nativeAlerts && !muted() && h.time === tm &&
@@ -1078,17 +1145,22 @@ setInterval(() => {
     }
 }, 15000);
 $("#wallet").before($("#coach"));
+$("#coach").after(Object.assign(document.createElement("button"),{id:"timerBadge",textContent:"◷",title:"Faol taymer",onclick:openTimer,hidden:true}));
 $("header").insertAdjacentHTML(
   "afterend",
   '<div id="sync" role="alert"></div>',
 );
 async function init() {
-  try {
-    let a = await api("session");
-    online = true;
-    me = a.me;
-    if (me) s = a.state || fresh();
-  } catch {}
+  // Render local state immediately, even when the network hangs.
   go(0);
+  if(me&&pendingSave)syncStatus("Qurilmada saqlandi · sinxronizatsiya kutilmoqda");
+  try{
+    const a=await api("session");online=true;
+    if(a.me===me&&pendingSave){await flushSync();}
+    else if(a.me){if(me&&pendingSave&&a.me!==me){syncStatus("Boshqa hisob ochilgan. Mahalliy zaxira oling.");return;}me=a.me;s=hydrate(a.state||fresh());pendingSave=false;persist();go(0);}
+    else if(me){syncStatus("Server seansi tugagan. Mahalliy ma’lumot saqlangan; Profil orqali qayta kiring.");}
+  }catch{}
 }
-init().then(updates.start);
+window.addEventListener("online",()=>flushSync());
+setInterval(()=>{if(pendingSave&&!document.hidden)flushSync();},30000);
+init();updates.start();

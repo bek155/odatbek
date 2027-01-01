@@ -20,14 +20,21 @@ const updates = (() => {
   <p class="muted" id="updateStatus" role="status">${status || "Avtomatik tekshiruv yoqilgan"}</p>
   <button class="full primary" onclick="updates.check(true)">Yangilash</button>
   <div class="android-install">
-    <div class="row"><strong>Android ilovasi</strong><small>APK · 1.2.2</small></div>
+    <div class="row"><strong>Android ilovasi</strong><small>APK · <span id="apkVersion">1.2.2</span></small></div>
     <p class="muted">Android 8 yoki yangiroq. Kundalik telefonda alohida saqlanadi.</p>
-    <a class="install-apk" href="./downloads/Odatbek-1.2.2.apk" download="Odatbek-1.2.2.apk">↓ Ilovani o‘rnatish</a>
-    <p class="muted">Yuklangan APK faylini ochib, «O‘rnatish»ni bosing.</p>
-    <a class="apk-alt" href="https://raw.githubusercontent.com/bek155/odatbek/main/downloads/Odatbek-1.2.2.apk">GitHub orqali yuklash</a>
+    <a id="apkDownload" class="install-apk" href="./downloads/Odatbek-1.2.2.apk" download="Odatbek-1.2.2.apk">↓ Ilovani o‘rnatish</a>
+    <p class="muted" id="apkStatus">Brauzer versiyasi APKdan yangi bo‘lishi mumkin.</p><p class="muted">Yuklangan APK faylini ochib, «O‘rnatish»ni bosing.</p>
+    <a id="apkAlt" class="apk-alt" href="https://raw.githubusercontent.com/bek155/odatbek/main/downloads/Odatbek-1.2.2.apk">GitHub orqali yuklash</a>
   </div>
   <details style="margin-top:14px"><summary>Versiyalar tarixi</summary>
   ${releases.map(([v, n]) => "<p><b>v" + v + "</b> · " + n + "</p>").join("")}</details></section>`;
+  }
+  async function refreshApk(){
+    try{let r=await fetch("apk-release.json",{cache:"no-store"});if(!r.ok)return;const m=await r.json();if(!/^\d+\.\d+\.\d+$/.test(m.version))return;
+      const filename=`Odatbek-${m.version}.apk`,v=$("#apkVersion"),a=$("#apkDownload"),alt=$("#apkAlt"),status=$("#apkStatus");if(!v||!a||!alt||!status)return;
+      v.textContent=m.version;a.href="./downloads/"+filename;a.download=filename;alt.href="https://raw.githubusercontent.com/bek155/odatbek/main/downloads/"+filename;
+      status.textContent=m.version===version?"APK va brauzer versiyasi mos.":"APK "+m.version+" · brauzer "+version+". Android yangilanishi hali alohida chiqariladi.";
+    }catch{}
   }
   function dirty() {
     return (
@@ -135,7 +142,7 @@ const updates = (() => {
       setStatus("Tekshiruv amalga oshmadi. Yana urinib ko‘ramiz.");
     } finally {
       checking = false;
-      if (manual) toast(status);
+      if (manual) {toast(status);refreshApk();}
     }
   }
   function start() {
@@ -155,7 +162,8 @@ const updates = (() => {
     }
     sw?.addEventListener("controllerchange", inspect);
     window.addEventListener("online", () => {
-      if (me && document.getElementById("sync")?.textContent) save();
+      if (me && pendingSave) flushSync();
+      refreshApk();
       check();
     });
     window.addEventListener("offline", () =>
@@ -174,6 +182,7 @@ const updates = (() => {
   }
   return {
     card,
+    refreshApk,
     check,
     start,
     async track(fn) {

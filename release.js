@@ -1,5 +1,6 @@
 // Keep the newest release first. Both the page and service worker use this list.
 self.ODAT_RELEASES = [
+  ["1.2.3", "Mahalliy hisob zaxirasi, maqsadlar tarixi, server tanga hisobi, taymer va maxfiylik tuzatishlari."],
   ["1.2.2", "Ilova bevosita ixcham odatlar jadvalidan ochiladi."],
   ["1.2.1", "Odatlarga kunlik shaxsiy izoh yozish, tahrirlash va tarixini ko‘rish."],
   ["1.2.0", "Profil va odat rasmlari, bildirishnoma sozlamalari va sinov xabari."],
