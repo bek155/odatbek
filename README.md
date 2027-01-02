@@ -1,6 +1,15 @@
+# Odatbek 1.2.4 — odatlar jadvali
+
+- Ha/yo‘q va miqdorli odatlar; hafta kunlari, har N kunda yoki N kunda X marta.
+- Moslashuvchan davrlar jadval kuchga kirgan sanadan boshlanadi (masalan 3/7). Kunlik ko‘rsatkich faqat bajarilgan kunni yoki maqsad bajarilmagan davrning oxirini hisoblaydi; davr tugashigacha majburiy kun yo‘q.
+- Odat kuchi: oxirgi 90 kunning og‘irliklangan natijasi, eski natijalar asta-sekin kamroq vazn oladi. Haftalik davrda bajarilgan maqsad ulushi hisoblanadi; bugungi tugamagan davr baholanmaydi.
+- Oylik taqvim, tarix, o‘tkazilgan kun, eng uzun ketma-ketlik (davriy odatda davr bilan), CSV eksport.
+- Odat jadvali o‘zgarganda yangi qoida ertadan kuchga kiradi; eski tarix saqlanadi.
+- Supabase integratsiyasi ushbu versiyada yo‘q. Native Android APK yangilanmagan; murakkab jadval eslatmalari veb ilova ochiq bo‘lganda tekshiriladi.
+
 # Odatbek 1.2.3 — tuzatishlar paketi
 
-O‘zbek tilidagi odatlar kundaligi. Ushbu manba kodi `bek155/odatbek` repozitoriysining `4fca2fdd209b57e0aca6f09edbef7ecc1c9e869b` (1.2.2) holatidan tayyorlangan. Bu Android APK emas; v1.2.3 manba kodidir.
+O‘zbek tilidagi odatlar kundaligi. Ushbu manba kodi `bek155/odatbek` repozitoriysining `4fca2fdd209b57e0aca6f09edbef7ecc1c9e869b` (1.2.2) holatidan tayyorlangan. GitHub main branchiga hali yuborilmagan. Bu Android APK emas.
 
 ## Ishga tushirish
 

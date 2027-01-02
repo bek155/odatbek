@@ -1,0 +1,28 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),{webcrypto}=require('node:crypto');
+const code=fs.readFileSync('app.js','utf8');
+const mem=new Map(),status={textContent:''};
+const c=vm.createContext({console,crypto:webcrypto,structuredClone,navigator:{onLine:false},document:{querySelector:()=>status},localStorage:{getItem:k=>mem.get(k)||null,setItem:(k,v)=>mem.set(k,v),removeItem:k=>mem.delete(k)},setTimeout,clearTimeout});
+vm.runInContext(code.slice(0,code.indexOf('function go(')),c);
+function run(x){return vm.runInContext(x,c);}
+run(`let h={id:'quota',name:'Sport',start:day(-6),goal:1,unit:'marta',mode:'quota',times:3,interval:7,days:seq(7),log:{},skips:{},rules:[]};h.rules.push({from:h.start,goal:1,unit:'marta',mode:'quota',times:3,interval:7,days:seq(7)});s.habits=[h];`);
+assert.equal(run('eligible(h,day(-5))'),true);
+assert.equal(run('due(h,day(-5))'),false);
+assert.equal(run('due(h,day())'),true);
+run('h.log[day(-5)]=1;h.log[day(-4)]=1;h.log[day(-3)]=1');
+assert.equal(run('quotaCount(h,day())'),3);
+assert.equal(run('due(h,day())'),false);
+assert.equal(run('habitMetrics(h).score'),100);
+assert.equal(run('habitMetrics(h).run'),1);
+run('delete h.log[day(-3)];h.skips[day(-3)]=true');
+assert.equal(run('due(h,day())'),true);
+assert.equal(run('done(h,day(-3))'),false);
+assert.equal(run('due(h,day(-3))'),false);
+run(`let i={id:'interval',start:day(-6),goal:5,unit:'sahifa',days:seq(7),mode:'interval',interval:2,log:{},rules:[]};s.habits=[i];i.log[day(-6)]=5;i.log[day(-4)]=5;i.log[day(-2)]=2;`);
+assert.equal(run('eligible(i,day(-5))'),false);
+assert.equal(run('eligible(i,day(-4))'),true);
+assert.equal(run('done(i,day(-2))'),false);
+assert.equal(run('habitMetrics(i).best'),2);
+assert.ok(run('habitMetrics(i).score')>0&&run('habitMetrics(i).score')<100);
+run('i.rules.push({from:i.start,goal:5,unit:"sahifa",days:seq(7),mode:"interval",interval:2});i.rules.push({from:day(1),goal:6,unit:"sahifa",days:seq(7),mode:"interval",interval:3})');
+assert.equal(run('goalAt(i,day())'),5);assert.equal(run('goalAt(i,day(1))'),6);assert.equal(run('eligible(i,day(2))'),false);
+console.log('PASS: quota, interval, scoring, skip, schedule history');

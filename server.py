@@ -61,10 +61,26 @@ def date_rule(h,k):
     rules=[r for r in h.get("rules",[]) if r["from"]<=k]
     return max(rules,key=lambda r:r["from"]) if rules else h
 
-def due(h,k):
-    return h["start"]<=k and (not h.get("end") or h["end"]>k) and not any(p["from"]<=k and (not p.get("to") or k<p["to"]) for p in h.get("pauses",[])) and date.fromisoformat(k).isoweekday()%7 in date_rule(h,k)["days"]
+def eligible(h,k):
+    if not (h["start"]<=k and (not h.get("end") or h["end"]>k) and not any(p["from"]<=k and (not p.get("to") or k<p["to"]) for p in h.get("pauses",[]))):return False
+    r=date_rule(h,k)
+    if r.get("mode")=="quota":return True
+    if r.get("mode")=="interval":return (date.fromisoformat(k)-date.fromisoformat(r.get("from",h["start"]))).days % r["interval"]==0
+    return date.fromisoformat(k).isoweekday()%7 in r["days"]
 
-def done(h,k):return h["log"].get(k,0)>=date_rule(h,k)["goal"]
+def done(h,k):return not h.get("skips",{}).get(k,False) and h["log"].get(k,0)>=date_rule(h,k)["goal"]
+
+def quota_count(h,k):
+    r=date_rule(h,k);d=date.fromisoformat(k);anchor=date.fromisoformat(r.get("from",h["start"]));first=d-timedelta(days=(d-anchor).days%r["interval"])
+    return sum(eligible(h,x) and date_rule(h,x)==r and done(h,x) for x in ((first+timedelta(days=i)).isoformat() for i in range((d-first).days+1)))
+
+def due(h,k):
+    if not eligible(h,k) or h.get("skips",{}).get(k,False):return False
+    r=date_rule(h,k)
+    if r.get("mode")!="quota" or done(h,k):return True
+    d=date.fromisoformat(k);next_day=(d+timedelta(days=1)).isoformat();anchor=date.fromisoformat(r.get("from",h["start"]))
+    period_end=(d-anchor).days%r["interval"]==r["interval"]-1 or date_rule(h,next_day)!=r or h.get("end")==next_day
+    return period_end and quota_count(h,k)<r["times"]
 
 def validate_state(s):
     check(isinstance(s,dict),"Ma’lumot shakli xato")
@@ -77,6 +93,10 @@ def validate_state(s):
         ids.add(h["id"])
         def rule(r):
             check(isinstance(r,dict) and number(r.get("goal"),.1,100000) and isinstance(r.get("days"),list) and 0<len(r["days"])<=7 and all(type(d)==int and 0<=d<=6 for d in r["days"]) and text(r.get("unit"),20),"Maqsad xato")
+            mode=r.get("mode","weekdays")
+            check(mode in ("weekdays","interval","quota"),"Takrorlanish xato")
+            if mode!="weekdays":check(type(r.get("interval"))==int and 1<=r["interval"]<=365,"Interval xato")
+            if mode=="quota":check(type(r.get("times"))==int and 1<=r["times"]<=r["interval"],"Davriy maqsad xato")
         rule(h)
         rules=h.get("rules",[]);check(isinstance(rules,list) and len(rules)<=2000,"Tarix xato")
         for r in rules:
@@ -84,6 +104,7 @@ def validate_state(s):
         pauses=h.get("pauses",[]);check(isinstance(pauses,list) and len(pauses)<=1000,"Arxiv tarixi xato")
         for pause in pauses:check(isinstance(pause,dict) and valid_date(pause.get("from")) and valid_date(pause.get("to")) and pause["from"]<=pause["to"],"Arxiv sanasi xato")
         log=h.get("log");check(isinstance(log,dict) and len(log)<=10000 and all(valid_date(k) and h["start"]<=k<=now and number(v) for k,v in log.items()),"Odat natijasi xato")
+        skips=h.get("skips",{});check(isinstance(skips,dict) and len(skips)<=10000 and all(valid_date(k) and h["start"]<=k<=now and v is True and not log.get(k) for k,v in skips.items()),"O‘tkazilgan kun xato")
         notes=h.get("notes",{});check(isinstance(notes,dict) and all(valid_date(k) and text(v,1000) for k,v in notes.items()),"Izoh xato")
         check(h.get("scope","") in SCOPES|{"",None},"Maxfiylik xato")
     for t in tasks:check(isinstance(t,dict) and text(t.get("name"),80) and valid_date(t.get("date")) and type(t.get("ok"))==bool and t.get("scope","") in SCOPES|{"",None},"Vazifa xato")
@@ -271,8 +292,8 @@ def route(handler, db, op, d):
             if prior:
                 check(h["start"]==prior["start"],"Odatning boshlanish sanasi o‘zgarmasin")
                 legacy=[{"from":prior["start"],"goal":prior["goal"],"days":prior["days"],"unit":prior["unit"]}]
-                original=[r for r in prior.get("rules",legacy) if r["from"]<=cutoff]
-                proposed=[r for r in h.get("rules",legacy) if r["from"]<=cutoff]
+                original=[r for r in (prior.get("rules") or legacy) if r["from"]<=cutoff]
+                proposed=[r for r in (h.get("rules") or legacy) if r["from"]<=cutoff]
                 check(original==proposed,"Oldingi maqsadlar tarixi o‘zgarmasin")
         result=economy(old,d["state"])
         d["state"]["lastWriteId"]=write_id if text(write_id,100) else ""

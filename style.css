@@ -515,3 +515,24 @@ main form .row button{flex-shrink:0;white-space:nowrap} main form .row select{ma
 
 @media(min-width:441px){.habit-filters{grid-template-columns:1fr 1fr 1fr}}
 @media(max-width:440px){.habit-filters input{grid-column:1/-1}}
+
+/* Odatbek habit planner — own green garden palette */
+#quantityFields[hidden],#weekdayFields[hidden],#frequencyFields[hidden],#timesField[hidden]{display:none}
+.habit-detail-top{text-align:center;padding:18px 8px 12px}
+.habit-detail-top h2{font-size:44px;line-height:1;margin:12px 0 4px}
+.habit-detail-top span{font-size:13px}
+.habit-metrics article{padding:12px;min-height:92px}
+.habit-metrics h2{margin:8px 0 0}
+.history-calendar{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center;margin:12px 0}
+.history-calendar small{align-self:center;padding:6px 0}
+.history-calendar button.history-day{min-width:0;padding:0;aspect-ratio:1;font-size:14px;border:1px solid transparent;border-radius:9px;margin:0}
+.history-day.yes{background:#087a54;color:white}
+.history-day.skip{background:#f4deb2;color:#6d4200}
+.history-day.partial{background:#c9ecd9;color:#155936}
+.history-day.no{background:#e5ede9;color:#42594e}
+.history-day.off{opacity:.35}
+.habit-trend{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));height:128px;gap:6px;align-items:end;padding:6px 0}
+.habit-trend div{display:flex;height:100%;flex-direction:column;justify-content:flex-end;text-align:center;font-size:10px;min-width:0}
+.habit-trend i{display:block;background:#329b71;border-radius:5px 5px 0 0;max-height:calc(100% - 16px)}
+
+.matrix.row[hidden]{display:none}

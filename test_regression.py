@@ -22,6 +22,15 @@ class Regression(unittest.TestCase):
         s=self.state();self.save(s);s['items']=[5];self.assertRaisesRegex(ValueError,'Tangalar yetarli',self.save,s);s['items']=[];s['revision']=0;self.assertRaisesRegex(ValueError,'Boshqa qurilmada',self.save,s)
     def test_historical_goals(self):
         s=self.state();self.save(s);h=s['habits'][0];key=server.today().isoformat();tom=(server.today()+timedelta(days=1)).isoformat();h['goal']=2;h['rules'].append({'from':tom,'goal':2,'unit':'marta','days':list(range(7))});self.save(s);self.assertTrue(server.done(h,key));h['rules'][0]['goal']=9;self.assertRaisesRegex(ValueError,'tarixi',self.save,s)
+    def test_flexible_habits(self):
+        s=self.state();h=s["habits"][0];start=(server.today()-timedelta(days=6)).isoformat()
+        h.update(start=start,mode="quota",interval=7,times=3,log={})
+        h["rules"]=[{"from":start,"goal":1,"unit":"marta","days":list(range(7)),"mode":"quota","interval":7,"times":3}]
+        keys=[(server.today()-timedelta(days=i)).isoformat() for i in (5,4,3)]
+        self.assertTrue(server.eligible(h,keys[0]));self.assertFalse(server.due(h,keys[0]));self.assertTrue(server.due(h,server.today().isoformat()))
+        h["log"]={k:1 for k in keys};self.assertEqual(server.quota_count(h,server.today().isoformat()),3);self.assertFalse(server.due(h,server.today().isoformat()))
+        self.save(s);del h["log"][keys[0]];h["skips"]={keys[0]:True};self.save(s);self.assertFalse(server.done(h,keys[0]));self.assertTrue(server.due(h,server.today().isoformat()))
+        h["times"]=8;self.assertRaisesRegex(ValueError,"Davriy",self.save,s)
     def test_schema(self):
         self.assertRaises(ValueError,self.save,{'coins':100})
     def test_private_note_block_report(self):
