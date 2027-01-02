@@ -76,7 +76,7 @@ function readLocal(key, fallback=null) {
 function hydrate(data) {
   const state={...fresh(),...data};
   for(const h of state.habits) {
-    if(!h.rules?.length)h.rules=[{from:h.start,goal:h.goal,days:[...h.days],unit:h.unit,...(h.mode?{mode:h.mode,interval:h.interval,times:h.times}:{})}];
+    if(!h.rules?.length)h.rules=[{from:h.start,goal:h.goal,days:[...h.days],unit:h.unit,...(h.mode?{mode:h.mode,interval:h.interval,times:h.times}:{}),...(h.direction?{direction:h.direction}:{})}];
     h.pauses ||= [];
   }
   return state;
@@ -85,7 +85,7 @@ let cached=readLocal("odat.account"),
   me = cached?.owner || "",
   s = hydrate(cached?.state || readLocal("odat.guest",fresh())),
   pendingSave=!!cached?.pending, writeId=cached?.writeId||"", generation=0, syncRunning=false, syncConflict=false,
-  filterText="", filterCategory="", sortHabits="default",
+  filterText="", filterCategory="", sortHabits="default", filterStatus="all", matrixSize=7,
   page = 0,
   offset = 0,
   network = null,
@@ -180,7 +180,15 @@ function habitMetrics(h,end=day(),window=90){
  }
  return {score:weight?Math.round(100*score/weight):0,completed,planned,run,best};
 }
-const done=(h,k)=> !skipped(h,k)&&(h.log[k]||0)>=ruleAt(h,k).goal;
+const hasValue=(h,k)=>Object.hasOwn(h.log,k);
+const isLimit=(h,k)=>ruleAt(h,k).direction==="max";
+const done=(h,k)=>!skipped(h,k)&&(isLimit(h,k)?hasValue(h,k)&&h.log[k]<=ruleAt(h,k).goal:(h.log[k]||0)>=ruleAt(h,k).goal);
+const isBinary=(h,k)=>!isLimit(h,k)&&goalAt(h,k)===1&&ruleAt(h,k).unit==="marta";
+const habitColors={green:"#087a54",blue:"#2757ad",purple:"#8045ac",orange:"#b35b18",rose:"#b33f68",teal:"#167c85"};
+const colorOf=h=>Object.hasOwn(habitColors,h.color)?habitColors[h.color]:habitColors.green;
+const statusOf=(h,k)=>!eligible(h,k)?"off":skipped(h,k)?"skip":done(h,k)?"yes":isLimit(h,k)&&hasValue(h,k)?"over":hasValue(h,k)&&h.log[k]>0?"partial":"no";
+const amountLabel=(h,k)=>{const r=ruleAt(h,k);return (hasValue(h,k)?h.log[k]:"–")+" / "+(isLimit(h,k)?"≤ ":"")+r.goal+" "+r.unit;};
+function daySummary(k){const visible=s.habits.filter(h=>eligible(h,k)),skips=visible.filter(h=>skipped(h,k)).length,complete=visible.filter(h=>done(h,k)).length,waiting=visible.filter(h=>!skipped(h,k)&&!done(h,k)&&!(ruleAt(h,k).mode==="quota"&&quotaCount(h,k)>=spanAt(h,k).target)).length;return {visible:visible.length,skips,complete,waiting};}
 const goalAt=(h,k)=>ruleAt(h,k).goal;
 function stats(k) {
   let a = s.habits.filter((h) => due(h, k)),
@@ -291,33 +299,56 @@ function draw() {
 function home() {
   const k = day(offset),
     { n, count: c } = stats(k);
-  const days=seq(7).map(j=>offset+j-6)
+  const days=seq(matrixSize).map(j=>offset+j-matrixSize+1),overview=daySummary(k)
   const list=s.habits.map((h,i)=>({h,i})).filter(({h})=>h.start<=k&&(!h.end||h.end>k))
   const when=date(offset)
   const stamp=when.getDate()+"-"+["yanvar","fevral","mart","aprel","may","iyun","iyul","avgust","sentabr","oktabr","noyabr","dekabr"][when.getMonth()]
   main.innerHTML = `<div class="row simple-head">
-   <h1>Odatlar</h1>${btn("＋ Odat","edit(-1)","primary")}</div>
-   <div class="row simple-date"><button aria-label="Oldingi kun" onclick="offset--;go()">‹</button>
+   <h1>Odatlar</h1>${btn("＋ Odat","newHabit()","primary")}</div>
+   <div class="row simple-date"><button aria-label="Oldingi kun" onclick="if(offset>-36500){offset--;go()}">‹</button>
    <button class="plain" onclick="offset=0;go()">${offset?stamp+' · Bugunga qaytish':'Bugun, '+stamp}</button>
    <button aria-label="Keyingi kun" onclick="offset++;go()" ${offset?'':'disabled'}>›</button></div>
-   ${list.length?`<div class="habit-filters"><input type="search" id="habitSearch" aria-label="Odatlarni izlash" placeholder="Odat izlash" value="${esc(filterText)}" oninput="filterText=this.value;filterHabits()"><select aria-label="Kategoriya" onchange="filterCategory=this.value;filterHabits()">${opts({"":"Barcha kategoriyalar","Sog‘liq":"Sog‘liq","Ta’lim":"Ta’lim",Ish:"Ish",Shaxsiy:"Shaxsiy",Boshqa:"Boshqa"},filterCategory)}</select><select aria-label="Saralash" onchange="sortHabits=this.value;filterHabits()">${opts({default:"Yaratilgan tartib",name:"Nom bo‘yicha",pending:"Bajarilmaganlar oldin",strength:"Odat kuchi bo‘yicha"},sortHabits)}</select></div>`:""}
-   ${list.length?`<div class="habit-sheet"><div class="matrix dates"><small>${n?c+" / "+n+" bajarildi":"Bugun majburiy odat yo‘q"}</small>${days.map(t=>`<span>${week[date(t).getDay()]}<b>${date(t).getDate()}</b></span>`).join('')}</div>
-    ${list.map(({h,i})=>`<article class="matrix row" data-habit="${i}">
+   <div class="row view-controls"><label>Sana<input type="date" max="${day()}" value="${k}" onchange="jumpDate(this.value)"></label><label>Jadval<select onchange="matrixSize=+this.value;home()">${opts({7:"7 kun",14:"14 kun",30:"30 kun"},matrixSize)}</select></label></div>
+   ${list.length?`<div class="habit-overview"><div><b>${overview.complete}</b><small>Bajarildi</small></div><div><b>${overview.waiting}</b><small>Kutilmoqda</small></div><div><b>${overview.skips}</b><small>O‘tkazildi</small></div></div><div class="habit-filters"><input type="search" id="habitSearch" aria-label="Odatlarni izlash" placeholder="Odat izlash" value="${esc(filterText)}" oninput="filterText=this.value;filterHabits()"><select aria-label="Kategoriya" onchange="filterCategory=this.value;filterHabits()">${opts({"":"Barcha kategoriyalar","Sog‘liq":"Sog‘liq","Ta’lim":"Ta’lim",Ish:"Ish",Shaxsiy:"Shaxsiy",Boshqa:"Boshqa"},filterCategory)}</select><select aria-label="Saralash" onchange="sortHabits=this.value;filterHabits()">${opts({default:"Qo‘lda tartiblash",name:"Nom bo‘yicha",pending:"Bajarilmaganlar oldin",strength:"Odat kuchi bo‘yicha"},sortHabits)}</select><select aria-label="Holati" onchange="filterStatus=this.value;filterHabits()">${opts({all:"Barchasi",waiting:"Bajarilmagan",done:"Bajarilgan",skipped:"O‘tkazilgan",scheduled:"Rejadagi"},filterStatus)}</select></div>`:""}
+   ${list.length?`<div class="habit-sheet" data-length="${matrixSize}" style="--history-columns:${matrixSize}"><div class="matrix dates"><small>${n?c+" / "+n+" bajarildi":"Bugun majburiy odat yo‘q"}</small>${days.map(t=>`<span>${week[date(t).getDay()]}<b>${date(t).getDate()}</b></span>`).join('')}</div>
+    ${list.map(({h,i})=>`<article class="matrix row" data-habit="${i}" style="--habit-color:${colorOf(h)}">
       <div class="habit-name">
-        <div class="name-line">${photo(h.photo)||'<span>'+esc(h.icon)+'</span>'}${btn(esc(h.name),"detail("+i+")","plain")}</div>
-        <small>${esc(scheduleLabel(h,k))} · ${h.log[k]||0}/${goalAt(h,k)} ${esc(ruleAt(h,k).unit||h.unit)}</small>${ruleAt(h,k).mode==="quota"?`<small>${quotaCount(h,k)}/${spanAt(h,k).target} davr maqsadi</small>`:""}
+        <div class="name-line">${photo(h.photo)||'<span>'+esc(h.icon)+'</span>'}${btn(esc(h.name),"detail("+i+")","plain")}${h.pinned?'<span aria-label="Mahkamlangan">★</span>':""}<button class="habit-more" aria-label="${esc(h.name)} · holat menyusi" onclick="rowMenu(${i},'${k}')">⋯</button></div>
+        <small>${esc(scheduleLabel(h,k))} · ${esc(amountLabel(h,k))}</small>${ruleAt(h,k).mode==="quota"?`<small>${quotaCount(h,k)}/${spanAt(h,k).target} davr maqsadi</small>`:""}
         ${noteLink(i,k)}
       </div>
       ${days.map(t=>{
         const key=day(t),enabled=eligible(h,key),checked=done(h,key)
-        return `<button type="button" class="tick" ${enabled?'':'disabled'} aria-label="${esc(h.name)} · ${key}" aria-pressed="${checked}" oncontextmenu="event.preventDefault();if(!this.disabled)markOptions(${i},'${key}')" onclick="mark(${i},${t})">${!enabled?'–':skipped(h,key)?'↷':checked?'✓':h.log[key]?'◔':'○'}</button>`
-      }).join('')}</article>`).join('')}</div>`:''}
- ${!list.length ? '<section><b>Bu kunga odat belgilanmagan</b><p class="muted">Har kuni kichik bir qadamdan boshlang.</p>' + (!offset ? btn("📖 Kitob o‘qish · 20 daqiqa", "edit(-1,true)", "full") + btn("＋ Yangi odat", "edit(-1)", "primary full") : btn("Bugunga qaytish", "offset=0;go()")) + "</section>" : ""}
+        return `<button type="button" class="tick ${statusOf(h,key)} ${isBinary(h,key)?"binary":"numeric"}" ${enabled?'':'disabled'} aria-label="${esc(h.name)} · ${key}" aria-pressed="${checked}" oncontextmenu="event.preventDefault();if(!this.disabled)markOptions(${i},'${key}')" onclick="mark(${i},${t})">${!enabled?'–':skipped(h,key)?'↷':isBinary(h,key)?(checked?'✓':'○'):hasValue(h,key)?esc(String(h.log[key])):'○'}</button>`
+      }).join('')}</article>`).join('')}</div><p id="habitEmpty" class="muted" hidden>Mos odatlar topilmadi.</p>`:''}
+ ${!list.length ? '<section><b>Bu kunga odat belgilanmagan</b><p class="muted">Har kuni kichik bir qadamdan boshlang.</p>' + (!offset ? btn("📖 Kitob o‘qish · 20 daqiqa", "edit(-1,true)", "full") + btn("＋ Yangi odat", "newHabit()", "primary full") : btn("Bugunga qaytish", "offset=0;go()")) + "</section>" : ""}
  <section><h3>Kunlik ishlar</h3>${s.tasks.map((t, i) => (t.date === k ? '<div class="row">' + btn((t.ok ? "✅ " : "○ ") + esc(t.name), "s.tasks[" + i + "].ok=!s.tasks[" + i + "].ok;save();go()", "plain") + btn("×", "s.tasks.splice(" + i + ",1);save();go()") + "</div>" : "")).join("")}
  <form onsubmit="task(event)"><input required maxlength="80" name="title" placeholder="Masalan, kutubxonaga borish"><div class="row"><select name="scope">${opts({ "": "Profil sozlamasi", ...scopes }, "")}</select><button>Qo‘shish</button></div></form></section>`;
  filterHabits();
+ const sheet=$(".habit-sheet");if(sheet&&matrixSize>7)sheet.scrollLeft=sheet.scrollWidth;
 }
-function filterHabits(){const rows=[...document.querySelectorAll("[data-habit]")],key=day(offset);for(const el of rows){let h=s.habits[Number(el.dataset.habit)];el.hidden=!h.name.toLowerCase().includes(filterText.toLowerCase())||!!filterCategory&&(h.category||"Boshqa")!==filterCategory;}const parent=rows[0]?.parentElement;rows.sort((a,b)=>{let x=s.habits[Number(a.dataset.habit)],y=s.habits[Number(b.dataset.habit)];return(sortHabits==="name"?x.name.localeCompare(y.name):sortHabits==="pending"?Number(done(x,key))-Number(done(y,key)):sortHabits==="strength"?habitMetrics(y).score-habitMetrics(x).score:0)||Number(a.dataset.habit)-Number(b.dataset.habit)});if(parent)rows.forEach(el=>parent.append(el));}
+function jumpDate(k){const n=dateIndex(k)-dateIndex(day());if(Number.isFinite(n)&&n<=0&&n>=-36500){offset=n;go();}}
+function filterHabits(){
+ const rows=[...document.querySelectorAll("[data-habit]")],key=day(offset),scores=new Map();
+ for(const el of rows){const h=s.habits[Number(el.dataset.habit)],st=statusOf(h,key);let waiting=eligible(h,key)&&!done(h,key)&&!skipped(h,key)&&!(ruleAt(h,key).mode==="quota"&&quotaCount(h,key)>=spanAt(h,key).target);
+ el.hidden=!(h.name+" "+(h.description||"")).toLowerCase().includes(filterText.toLowerCase())||!!filterCategory&&(h.category||"Boshqa")!==filterCategory||!(filterStatus==="all"||filterStatus==="done"&&st==="yes"||filterStatus==="skipped"&&st==="skip"||filterStatus==="scheduled"&&st!=="off"||filterStatus==="waiting"&&waiting);
+ if(sortHabits==="strength")scores.set(h.id,habitMetrics(h).score);}
+ const parent=rows[0]?.parentElement;
+ rows.sort((a,b)=>{const x=s.habits[Number(a.dataset.habit)],y=s.habits[Number(b.dataset.habit)];return Number(!!y.pinned)-Number(!!x.pinned)||(sortHabits==="name"?x.name.localeCompare(y.name):sortHabits==="pending"?Number(done(x,key))-Number(done(y,key)):sortHabits==="strength"?scores.get(y.id)-scores.get(x.id):0)||Number(a.dataset.habit)-Number(b.dataset.habit)});
+ if(parent)rows.forEach(el=>parent.append(el));const empty=$("#habitEmpty");if(empty)empty.hidden=rows.some(el=>!el.hidden);
+}
+function moveHabit(i,delta){const j=i+delta;if(j<0||j>=s.habits.length)return;[s.habits[i],s.habits[j]]=[s.habits[j],s.habits[i]];sortHabits="default";save();go();}
+function pinHabit(i){s.habits[i].pinned=!s.habits[i].pinned;save();go();}
+function rowMenu(i,k){const h=s.habits[i];modal(h.name,`<div class="row">${btn(h.pinned?"Mahkamdan olish":"★ Mahkamlash","pinHabit("+i+")")}${btn("↑","moveHabit("+i+",-1)")}${btn("↓","moveHabit("+i+",1)")}</div>${eligible(h,k)?btn("Kun holati","markOptions("+i+",'"+k+"')","full primary"):""}${btn("Odat tafsiloti","detail("+i+")","full")}${btn("Tahrirlash","edit("+i+")","full")}${btn("Arxivlash","archiveHabit("+i+")","full")}`);}
+const habitTemplates=[
+ {name:"Kitob o‘qish",icon:"📖",goal:20,unit:"daqiqa",category:"Ta’lim",color:"blue"},
+ {name:"Sport",icon:"💪",goal:30,unit:"daqiqa",category:"Sog‘liq",mode:"quota",times:3,interval:7,color:"orange"},
+ {name:"Nemis tili",icon:"🇩🇪",goal:15,unit:"daqiqa",category:"Ta’lim",color:"purple"},
+ {name:"Suv ichish",icon:"💧",goal:1,unit:"litr",category:"Sog‘liq",color:"teal"},
+ {name:"Telefon vaqti",icon:"🌙",goal:60,unit:"daqiqa",category:"Shaxsiy",direction:"max",color:"rose"}
+];
+function newHabit(){modal("Yangi odat",btn("＋ Mustaqil yaratish","edit(-1)","primary full")+'<section><h3>Tayyor shablonlar</h3>'+habitTemplates.map((h,i)=>btn(h.icon+" "+esc(h.name)+" · "+esc(h.unit),"edit(-1,false,"+i+")","full")).join("")+'</section>');}
+
 function task(e) {
   e.preventDefault();
   let f = new FormData(e.target);
@@ -331,18 +362,19 @@ function task(e) {
   save();
   go();
 }
-function edit(i, book = false) {
+function edit(i, book = false, template=-1) {
   let h = s.habits[i] || {
     icon: book ? "📖" : "🌱",
     name: book ? "Kitob o‘qish" : "",
     goal: book ? 20 : 1,
     unit: book ? "daqiqa" : "marta",
     days: seq(7),
+    ...(habitTemplates[template]||{}),
   };
   modal(
     i < 0 ? "Yangi odat" : "Odatni tahrirlash",
-    `<form onsubmit="update(event,${i})"><label>Nomi<input required maxlength="50" name="title" value="${esc(h.name)}"></label><label>Belgi<select name="icon">${opts(Object.fromEntries(["🌱", "📖", "🏃", "💧", "🕌", "💪", "🎓", "🌙", "☀️", "🇩🇪"].map((v) => [v, v])), h.icon)}</select></label>
- <label>Odat turi<select name="kind" onchange="habitForm(this.form)">${opts({yesno:"Ha / yo‘q",number:"Miqdor bilan"},h.goal===1&&h.unit==="marta"?"yesno":"number")}</select></label><div class="grid" id="quantityFields"><label>Maqsad<input type="number" name="goal" min=".1" max="100000" step=".1" required value="${h.goal}"></label><label>Birlik<select name="unit">${opts(Object.fromEntries(["marta", "daqiqa", "km", "litr", "sahifa", "so‘z", "qadam"].map((x) => [x, x])), h.unit)}</select></label></div>
+    `<form onsubmit="update(event,${i})"><label>Nomi<input required maxlength="50" name="title" value="${esc(h.name)}"></label><label>Ta’rif yoki savol<input name="description" maxlength="160" placeholder="Nima uchun bu odat muhim?" value="${esc(h.description)}"></label><label>Rang<select name="color">${opts({green:"Yashil",blue:"Ko‘k",purple:"Binafsha",orange:"To‘q sariq",rose:"Pushti",teal:"Moviy-yashil"},h.color||"green")}</select></label><label>Belgi<select name="icon">${opts(Object.fromEntries(["🌱", "📖", "🏃", "💧", "🕌", "💪", "🎓", "🌙", "☀️", "🇩🇪"].map((v) => [v, v])), h.icon)}</select></label>
+ <label>Odat turi<select name="kind" onchange="habitForm(this.form)">${opts({yesno:"Ha / yo‘q",number:"Miqdor bilan"},h.direction!=="max"&&h.goal===1&&h.unit==="marta"?"yesno":"number")}</select></label><div class="grid" id="quantityFields"><label>Maqsad turi<select name="direction" onchange="habitForm(this.form)">${opts({min:"Kamida",max:"Ko‘pi bilan"},h.direction||"min")}</select></label><label>Maqsad<input type="number" name="goal" min="0" max="100000" step=".1" required value="${h.goal}"></label><label>Birlik<input name="unit" list="habitUnits" required maxlength="20" value="${esc(h.unit)}"><datalist id="habitUnits">${["marta","daqiqa","soat","km","litr","sahifa","so‘z","qadam"].map(x=>'<option value="'+x+'">').join("")}</datalist></label></div>
  <label>Takrorlanish<select name="mode" onchange="habitForm(this.form)">${opts({weekdays:"Hafta kunlari",interval:"Har N kunda",quota:"N kunda X marta"},h.mode||"weekdays")}</select></label>
  <div id="frequencyFields" class="grid"><label>Kun oralig‘i<input type="number" name="interval" min="1" max="365" value="${h.mode&&h.mode!=="weekdays"&&Number.isInteger(h.interval)?h.interval:7}"></label><label id="timesField">Necha marta<input type="number" name="times" min="1" max="365" value="${h.mode==="quota"&&Number.isInteger(h.times)?h.times:3}"></label></div>
  <div id="weekdayFields" class="week">${[1, 2, 3, 4, 5, 6, 0].map((j) => "<label>" + week[j] + '<br><input type="checkbox" name="days" value="' + j + '" ' + (h.days.includes(j) ? "checked" : "") + "></label>").join("")}</div>
@@ -352,14 +384,14 @@ function edit(i, book = false) {
   );
   habitForm(panel.querySelector("form"));
 }
-function habitForm(f){const mode=f.elements.mode.value,binary=f.elements.kind.value==="yesno";$("#quantityFields").hidden=binary;$("#weekdayFields").hidden=mode!=="weekdays";$("#frequencyFields").hidden=mode==="weekdays";$("#timesField").hidden=mode!=="quota";f.elements.goal.disabled=binary;f.elements.unit.disabled=binary;f.elements.interval.disabled=mode==="weekdays";f.elements.times.disabled=mode!=="quota";}
+function habitForm(f){const mode=f.elements.mode.value,binary=f.elements.kind.value==="yesno";$("#quantityFields").hidden=binary;$("#weekdayFields").hidden=mode!=="weekdays";$("#frequencyFields").hidden=mode==="weekdays";$("#timesField").hidden=mode!=="quota";f.elements.goal.disabled=binary;f.elements.unit.disabled=binary;f.elements.direction.disabled=binary;f.elements.goal.min=f.elements.direction.value==="max"?"0":".1";f.elements.interval.disabled=mode==="weekdays";f.elements.times.disabled=mode!=="quota";}
 function update(e, i) {
   e.preventDefault();
   let f = new FormData(e.target),
     days = f.getAll("days").map(Number),
     name = f.get("title").trim();
-  const mode=f.get("mode")||"weekdays",interval=Number(f.get("interval")||1),times=Number(f.get("times")||1),binary=f.get("kind")==="yesno";
-  if (!name||(mode==="weekdays"&&!days.length)||!Number.isInteger(interval)||interval<1||interval>365||(mode==="quota"&&(!Number.isInteger(times)||times<1||times>interval))) return error(Error("Nom va takrorlanishni to‘g‘ri kiriting"));
+  const mode=f.get("mode")||"weekdays",interval=Number(f.get("interval")||1),times=Number(f.get("times")||1),binary=f.get("kind")==="yesno",direction=binary?"min":f.get("direction")||"min",goal=binary?1:Number(f.get("goal")),unit=binary?"marta":String(f.get("unit")||"").trim();
+  if (!name||!["min","max"].includes(direction)||!["weekdays","interval","quota"].includes(mode)||!unit||unit.length>20||!Number.isFinite(goal)||goal<(direction==="max"?0:.1)||goal>100000||(mode==="weekdays"&&!days.length)||!Number.isInteger(interval)||interval<1||interval>365||(mode==="quota"&&(!Number.isInteger(times)||times<1||times>interval))) return error(Error("Nom va takrorlanishni to‘g‘ri kiriting"));
   if(mode!=="weekdays")days=seq(7);
   let h = {
     ...(s.habits[i] || {
@@ -372,8 +404,7 @@ function update(e, i) {
     category:f.get("category"),
     photo:e.target.querySelector(".preview img")?.src||"",
     icon: f.get("icon"),
-    goal: binary?1:+f.get("goal"),
-    unit: binary?"marta":f.get("unit"),
+    goal,unit,direction,description:String(f.get("description")||"").trim().slice(0,160),color:Object.hasOwn(habitColors,f.get("color"))?f.get("color"):"green",
     mode,interval,times,
     time: f.get("time"),
     scope: f.get("scope"),
@@ -383,10 +414,10 @@ function update(e, i) {
   // Changed goals and weekdays take effect tomorrow; past and today's records stay intact.
   const effective=prior?day(1):h.start;
   h.rules=h.rules.filter(r=>r.from<effective);
-  const next={goal:h.goal,days:[...h.days],unit:h.unit,mode,interval,times};
+  const next={goal:h.goal,days:[...h.days],unit:h.unit,mode,interval,times,direction};
   // A name/photo-only edit must not restart the frequency period.
   const oldRule=prior&&ruleAt(prior,effective);
-  const equivalent=oldRule&&oldRule.goal===next.goal&&oldRule.unit===next.unit&&String([...oldRule.days].sort())===String([...next.days].sort())&&(oldRule.mode||"weekdays")===mode&&(mode==="weekdays"||oldRule.interval===interval)&&(mode!=="quota"||oldRule.times===times);
+  const equivalent=oldRule&&oldRule.goal===next.goal&&(oldRule.direction||"min")===direction&&oldRule.unit===next.unit&&String([...oldRule.days].sort())===String([...next.days].sort())&&(oldRule.mode||"weekdays")===mode&&(mode==="weekdays"||oldRule.interval===interval)&&(mode!=="quota"||oldRule.times===times);
   if(!equivalent)h.rules.push({from:effective,...next});else if(oldRule.from===effective)h.rules.push(oldRule);
   if(i<0)s.habits.push(h);else s.habits[i]=h;
   if(h.time&&!muted()&&(nativeAlerts||window.Notification?.permission==="default"))requestAlerts(false);
@@ -436,29 +467,32 @@ function storeNote(event,i,k){
 }
 
 let historyShift=0;
-function historyCalendar(i){const h=s.habits[i],d=date();d.setDate(1);d.setMonth(d.getMonth()+historyShift);const first=iso(d),last=new Date(d.getFullYear(),d.getMonth()+1,0,12).getDate(),pad=(d.getDay()+6)%7;return `<div class="row"><button onclick="historyShift--;detail(${i},true)" aria-label="Oldingi oy">‹</button><b>${d.toLocaleDateString("uz-UZ",{month:"long",year:"numeric"})}</b><button onclick="historyShift++;detail(${i},true)" ${historyShift===0?"disabled":""} aria-label="Keyingi oy">›</button></div><div class="history-calendar">${[1,2,3,4,5,6,0].map(x=>'<small>'+week[x]+'</small>').join("")}${seq(pad).map(()=>"<span></span>").join("")}${seq(last).map(j=>{const k=shiftKey(first,j),valid=eligible(h,k)&&k<=day(),state=!valid?"off":skipped(h,k)?"skip":done(h,k)?"yes":h.log[k]?"partial":"no";return `<button class="history-day ${state}" ${valid?"":"disabled"} aria-label="${k} · ${state==="yes"?"Bajarildi":state==="skip"?"O‘tkazildi":state==="partial"?"Qisman":state==="off"?"Rejada yo‘q":"Bajarilmadi"}" onclick="markOptions(${i},'${k}')">${j+1}</button>`}).join("")}</div><small>✓ Bajarildi · ↷ O‘tkazildi · ◔ Qisman · ○ Bajarilmadi</small>`;}
+function historyCalendar(i){const h=s.habits[i],d=date();d.setDate(1);d.setMonth(d.getMonth()+historyShift);const first=iso(d),last=new Date(d.getFullYear(),d.getMonth()+1,0,12).getDate(),pad=(d.getDay()+6)%7;return `<div class="row"><button onclick="historyShift--;detail(${i},true)" aria-label="Oldingi oy">‹</button><b>${d.toLocaleDateString("uz-UZ",{month:"long",year:"numeric"})}</b><button onclick="historyShift++;detail(${i},true)" ${historyShift===0?"disabled":""} aria-label="Keyingi oy">›</button></div><div class="history-calendar">${[1,2,3,4,5,6,0].map(x=>'<small>'+week[x]+'</small>').join("")}${seq(pad).map(()=>"<span></span>").join("")}${seq(last).map(j=>{const k=shiftKey(first,j),valid=eligible(h,k)&&k<=day(),state=!valid?"off":statusOf(h,k);return `<button class="history-day ${state}" ${valid?"":"disabled"} aria-label="${k} · ${state==="yes"?"Bajarildi":state==="skip"?"O‘tkazildi":state==="partial"?"Qisman":state==="over"?"Limit oshdi":state==="off"?"Rejada yo‘q":"Bajarilmadi"}" onclick="markOptions(${i},'${k}')">${j+1}</button>`}).join("")}</div><small>✓ Bajarildi · ↷ O‘tkazildi · ◔ Qisman · ! Limit oshdi · ○ Bajarilmadi</small>`;}
 function detail(i,keep=false) {
   if(!keep)historyShift=0;
   let h = s.habits[i], n = count(h), m=habitMetrics(h), all=habitMetrics(h,day(),3650);
   modal(
     h.name,
-    `<div class="habit-detail-top"><small>${esc(scheduleLabel(h,day()))}</small><h2>${m.score}%</h2><span>Odat kuchi · oxirgi 90 kun</span>${bar(m.score)}</div><div class="grid habit-metrics"><article><small>Jami bajarilgan kunlar</small><h2>${n}</h2></article><article><small>Eng uzun ketma-ketlik (10 yilgacha)</small><h2>${all.best}</h2></article><article><small>Joriy ketma-ketlik (kun/davr)</small><h2>${all.run}</h2></article><article><small>Oxirgi 90 kun bajarilgan</small><h2>${m.completed}</h2></article></div>
- <section><h3>Natijalar taqvimi</h3>${historyCalendar(i)}</section>
+    `<div class="habit-detail-top" style="--habit-color:${colorOf(h)}">${h.description?`<p>${esc(h.description)}</p>`:""}<small>${esc(scheduleLabel(h,day()))}</small><h2>${m.score}%</h2><span>Odat kuchi · oxirgi 90 kun</span>${bar(m.score)}</div><div class="grid habit-metrics"><article><small>Jami bajarilgan kunlar</small><h2>${n}</h2></article><article><small>Eng uzun ketma-ketlik (10 yilgacha)</small><h2>${all.best}</h2></article><article><small>Joriy ketma-ketlik (kun/davr)</small><h2>${all.run}</h2></article><article><small>Oxirgi 90 kun bajarilgan</small><h2>${m.completed}</h2></article></div>
+ <section><h3>Oxirgi 30 kun</h3>${habitBreakdown(h)}</section><section><h3>Natijalar taqvimi</h3>${historyCalendar(i)}</section>
  <section><h3>Odat kuchi · so‘nggi 8 hafta</h3><div class="habit-trend">${seq(8).map(j=>{let p=habitMetrics(h,day((j-7)*7)).score;return `<div title="${day((j-7)*7)}: ${p}%"><span>${p}%</span><i style="height:${Math.max(3,p)}%"></i></div>`}).join("")}</div></section>
  ${ruleAt(h,day()).mode==="quota"?`<p>Joriy davr: ${quotaCount(h,day())}/${spanAt(h,day()).target} · ${spanAt(h,day()).first} — ${spanAt(h,day()).last}</p>`:""}
  ${eligible(h,day())?btn("Bugungi holat", "markOptions("+i+",'"+day()+"')","full"):""}
- ${ruleAt(h,day()).unit === "daqiqa" && eligible(h, day()) ? btn("◷ Taymer · " + goalAt(h,day()) + " daqiqa", "startTimer(" + i + ")", "primary full") : ""}
+ ${ruleAt(h,day()).unit === "daqiqa" && !isLimit(h,day()) && eligible(h, day()) ? btn("◷ Taymer · " + goalAt(h,day()) + " daqiqa", "startTimer(" + i + ")", "primary full") : ""}
  ${noteHistory(i)}
  ${btn("Tahrirlash", "edit(" + i + ")", "full")}${btn("Arxivlash", "archiveHabit("+i+")", "full")}`,
   );
 
 }
+function habitBreakdown(h){const days=seq(30).map(j=>day(j-29)),counts={yes:0,skip:0,partial:0,over:0,no:0,off:0};let measured=0,total=0;const unit=ruleAt(h,day()).unit;for(const k of days){counts[statusOf(h,k)]++;if(eligible(h,k)&&!skipped(h,k)&&hasValue(h,k)&&ruleAt(h,k).unit===unit){total+=h.log[k];measured++;}}
+ return `<div class="habit-miniheat" style="--habit-color:${colorOf(h)}">${days.map(k=>`<span class="${statusOf(h,k)}" title="${k}: ${esc(amountLabel(h,k))}"></span>`).join("")}</div><div class="habit-breakdown"><span>✓ ${counts.yes} bajarilgan</span><span>◔ ${counts.partial} qisman</span><span>↷ ${counts.skip} o‘tkazilgan</span>${counts.over?`<span>! ${counts.over} limit oshgan</span>`:""}<span>○ ${days.filter(k=>due(h,k)&&k<day()&&!done(h,k)).length} rejada bajarilmagan</span></div>${!isBinary(h,day())?`<p>Jami: <b>${Number(total.toFixed(2))} ${esc(unit)}</b> · O‘lchangan kun: ${measured} · O‘rtacha: <b>${measured?Number((total/measured).toFixed(2)):0}</b></p>`:""}<small>Erkin jadvalda majburiy davr yakuni hisoblanadi.</small>`;}
 function archiveHabit(i){if(!confirm("Odat arxivlansinmi? Tarixi saqlanadi."))return;let h=s.habits[i];h.end=day(1);save();go();}
 function restoreHabit(i){let h=s.habits[i];if(h.end&&h.end<day())(h.pauses||=[]).push({from:h.end,to:day()});delete h.end;save();go();}
 let clock;
 function startTimer(i) {
   const h=s.habits[i], current=s.runningTimer;
   if(current&&current.id!==h.id)return toast("Avval faol taymerni yakunlang.");
+  if(!current&&isLimit(h,day()))return toast("Limitli odat uchun taymer mavjud emas");
   if(!current){s.runningTimer={id:h.id,key:day(),left:goalAt(h,day())*60000,end:Date.now()+goalAt(h,day())*60000};save();}
   modal(h.name,'<h1 id="clock"></h1><p>Taymer boshqa bo‘limda ham davom etadi.</p>'+btn("Pauza / Davom ettirish","pauseTimer()","full")+btn("To‘xtatish","stopTimer()","full"));
   $("#timerBadge").hidden=false;tickTimer();
@@ -468,18 +502,16 @@ function stopTimer(){delete s.runningTimer;save();box.close();$("#timerBadge").h
 function openTimer(){let i=s.habits.findIndex(h=>h.id===s.runningTimer?.id);if(i>=0)startTimer(i);}
 function tickTimer(){let t=s.runningTimer;if(!t)return;let ms=t.end?Math.max(0,t.end-Date.now()):t.left,seconds=Math.ceil(ms/1000);if($("#clock"))$("#clock").textContent=Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0");if(!ms&&t.end){let i=s.habits.findIndex(h=>h.id===t.id);delete s.runningTimer;if(i>=0){const k=t.key, diff=Math.round((new Date(k+"T12:00")-new Date(day()+"T12:00"))/86400000);record(i,diff,goalAt(s.habits[i],k),true);$("#timerBadge").hidden=true;}else save();}}
 clock=setInterval(tickTimer,500);
-function markOptions(i,k){const h=s.habits[i],t=dateIndex(k)-dateIndex(day());if(!eligible(h,k)||k>day())return;modal(h.name,`<p>${k} · ${esc(scheduleLabel(h,k))}</p>${btn("✓ Bajarildi","record("+i+","+t+","+goalAt(h,k)+")","full primary")}${btn("○ Bajarilmadi","record("+i+","+t+",0)","full")}${btn("↷ O‘tkazib yuborish","skipHabit("+i+","+t+")","full")}${goalAt(h,k)!==1||ruleAt(h,k).unit!=="marta"?btn("Miqdor kiritish","mark("+i+","+t+",true)","full"):""}${noteLink(i,k)}`);}
+function markOptions(i,k){const h=s.habits[i],t=dateIndex(k)-dateIndex(day());if(!eligible(h,k)||k>day())return;const binary=isBinary(h,k);modal(h.name,`<p>${k} · ${esc(scheduleLabel(h,k))}</p>${binary?btn("✓ Bajarildi","record("+i+","+t+",1)","full primary")+btn("○ Bajarilmadi","record("+i+","+t+",0)","full"):btn("Miqdor kiritish","mark("+i+","+t+",true)","full primary")}${btn("↷ O‘tkazib yuborish","skipHabit("+i+","+t+")","full")}${btn("Belgini olib tashlash","clearHabit("+i+","+t+")","full")}${noteLink(i,k)}`);}
+function clearHabit(i,t){const h=s.habits[i],k=day(t);if(!eligible(h,k)||k>day())return;delete h.log[k];if(h.skips)delete h.skips[k];save();go();}
 function skipHabit(i,t){const h=s.habits[i],k=day(t);if(!eligible(h,k)||k>day())return;(h.skips||={})[k]=true;delete h.log[k];save();go();}
-function mark(i, t,forceInput=false) {
-  let h = s.habits[i],
-    k = day(t);
-  if (!forceInput&&goalAt(h,k) === 1 && ruleAt(h,k).unit === "marta")
-    return record(i, t, done(h, k) ? 0 : 1);
-  modal(
-    h.name,
-    `<form onsubmit="event.preventDefault();record(${i},${t},+this.amount.value)"><label>${k} · ${esc(ruleAt(h,k).unit||h.unit)}<input name="amount" type="number" step=".1" min="0" max="1000000" required value="${h.log[k] || goalAt(h,k)}"></label><button class="primary full">Saqlash</button></form>${btn("Belgini olib tashlash", "record(" + i + "," + t + ",0)", "full")}`,
-  );
+function stepAmount(delta){const input=$("#habitAmount");input.value=Number(Math.max(0,Math.min(1000000,(Number(input.value)||0)+delta)).toFixed(2));}
+function mark(i,t,forceInput=false){const h=s.habits[i],k=day(t);if(!eligible(h,k)||k>day())return;
+ if(!forceInput&&isBinary(h,k))return record(i,t,done(h,k)?0:1);
+ const goal=goalAt(h,k),step=ruleAt(h,k).unit==="litr"?.25:1;
+ modal(h.name,`<form onsubmit="event.preventDefault();record(${i},${t},+this.amount.value)"><label>${k} · ${isLimit(h,k)?"Ko‘pi bilan":"Kamida"} ${goal} ${esc(ruleAt(h,k).unit)}<div class="row"><button type="button" aria-label="Kamaytirish" onclick="stepAmount(-${step})">−</button><input id="habitAmount" name="amount" type="number" step="any" min="0" max="1000000" required value="${hasValue(h,k)?h.log[k]:goal}"><button type="button" aria-label="Oshirish" onclick="stepAmount(${step})">＋</button></div></label><button class="primary full">Saqlash</button></form>${btn("Belgini olib tashlash","clearHabit("+i+","+t+")","full")}${btn("↷ O‘tkazib yuborish","skipHabit("+i+","+t+")","full")}`);
 }
+
 function record(i, t, v, timerFinished=false) {
   let h = s.habits[i],
     k = day(t),
@@ -660,7 +692,7 @@ function profile() {
  refreshAlerts()
  updates.refreshApk?.();
 }
-function exportHabitsCSV(){const cell=v=>'"'+String(v??"").replace(/^[\s]*[=+@-]|^[\t\r\n]/,"'$&").replaceAll('"','""')+'"';const rows=[["Odat","Sana","Holat","Miqdor","Maqsad","Birlik","Izoh"]];for(const h of s.habits){const keys=new Set([...Object.keys(h.log),...Object.keys(h.skips||{}),...Object.keys(h.notes||{})]);for(const k of [...keys].sort())rows.push([h.name,k,skipped(h,k)?"O‘tkazildi":done(h,k)?"Bajarildi":"Bajarilmadi",h.log[k]||0,goalAt(h,k),ruleAt(h,k).unit,h.notes?.[k]||""]);}const url=URL.createObjectURL(new Blob(["\uFEFF"+rows.map(r=>r.map(cell).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"}));const a=document.createElement("a");a.href=url;a.download="Odatbek-odatlar.csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+function exportHabitsCSV(){const cell=v=>'"'+String(v??"").replace(/^[\s]*[=+@-]|^[\t\r\n]/,"'$&").replaceAll('"','""')+'"';const rows=[["Odat","Sana","Holat","Miqdor","Maqsad","Maqsad turi","Birlik","Izoh"]];for(const h of s.habits){const keys=new Set([...Object.keys(h.log),...Object.keys(h.skips||{}),...Object.keys(h.notes||{})]);for(const k of [...keys].sort())rows.push([h.name,k,skipped(h,k)?"O‘tkazildi":done(h,k)?"Bajarildi":"Bajarilmadi",hasValue(h,k)?h.log[k]:"",goalAt(h,k),isLimit(h,k)?"max":"min",ruleAt(h,k).unit,h.notes?.[k]||""]);}const url=URL.createObjectURL(new Blob(["\uFEFF"+rows.map(r=>r.map(cell).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"}));const a=document.createElement("a");a.href=url;a.download="Odatbek-odatlar.csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 function backup() {
   let a = document.createElement("a");
   a.download = "odatbek-" + day() + ".json";
@@ -673,11 +705,11 @@ function backup() {
 function setTheme(v){localStorage.setItem("odat.theme",v);document.documentElement.dataset.theme=v;}
 setTheme(localStorage.getItem("odat.theme")||"auto");
 function validBackup(o){
- const str=(v,n)=>typeof v==="string"&&v.length<=n, num=(v,min,max)=>typeof v==="number"&&Number.isFinite(v)&&v>=min&&v<=max, dt=v=>str(v,10)&&/^\d{4}-\d{2}-\d{2}$/.test(v), days=v=>Array.isArray(v)&&v.length>0&&v.length<=7&&v.every(d=>Number.isInteger(d)&&d>=0&&d<=6), rule=r=>r&&num(r.goal,.1,100000)&&days(r.days)&&str(r.unit,20)&&(!r.mode||["weekdays","interval","quota"].includes(r.mode))&&(!r.mode||r.mode==="weekdays"||Number.isInteger(r.interval)&&num(r.interval,1,365))&&(r.mode!=="quota"||Number.isInteger(r.times)&&num(r.times,1,r.interval)), dict=v=>v&&typeof v==="object"&&!Array.isArray(v), scopes=["private","selected","friends","all"];
- return dict(o)&&Array.isArray(o.habits)&&o.habits.length<=250&&Array.isArray(o.tasks)&&o.tasks.length<=4000&&o.habits.every(h=>dict(h)&&str(h.id,100)&&str(h.name,50)&&rule(h)&&dt(h.start)&&(!h.end||dt(h.end))&&dict(h.log)&&Object.entries(h.log).every(([k,v])=>dt(k)&&num(v,0,1000000))&&(!h.rules||Array.isArray(h.rules)&&h.rules.every(r=>rule(r)&&dt(r.from)))&&(!h.pauses||Array.isArray(h.pauses)&&h.pauses.every(r=>dt(r.from)&&dt(r.to)))&&(!h.skips||dict(h.skips)&&Object.entries(h.skips).every(([k,v])=>dt(k)&&v===true))&&(!h.notes||dict(h.notes)&&Object.entries(h.notes).every(([k,v])=>dt(k)&&str(v,1000))))&&o.tasks.every(t=>dict(t)&&str(t.name,80)&&dt(t.date)&&typeof t.ok==="boolean")&&dict(o.privacy)&&["habits","tasks","garden","stats"].every(k=>scopes.includes(o.privacy[k]))&&Array.isArray(o.selected)&&o.selected.every(v=>str(v,24))&&Array.isArray(o.items)&&o.items.every(i=>Number.isInteger(i)&&i>=1&&i<=5)&&Number.isInteger(o.coins)&&num(o.coins,0,1e9)&&Number.isInteger(o.ice)&&num(o.ice,0,1e6)&&Array.isArray(o.frozen)&&o.frozen.every(dt)&&Array.isArray(o.earned)&&o.earned.every(v=>str(v,200));
+ const str=(v,n)=>typeof v==="string"&&v.length<=n, num=(v,min,max)=>typeof v==="number"&&Number.isFinite(v)&&v>=min&&v<=max, dt=v=>str(v,10)&&/^\d{4}-\d{2}-\d{2}$/.test(v), days=v=>Array.isArray(v)&&v.length>0&&v.length<=7&&v.every(d=>Number.isInteger(d)&&d>=0&&d<=6), rule=r=>r&&num(r.goal,r.direction==="max"?0:.1,100000)&&(!r.direction||["min","max"].includes(r.direction))&&days(r.days)&&str(r.unit,20)&&(!r.mode||["weekdays","interval","quota"].includes(r.mode))&&(!r.mode||r.mode==="weekdays"||Number.isInteger(r.interval)&&num(r.interval,1,365))&&(r.mode!=="quota"||Number.isInteger(r.times)&&num(r.times,1,r.interval)), dict=v=>v&&typeof v==="object"&&!Array.isArray(v), scopes=["private","selected","friends","all"];
+ return dict(o)&&Array.isArray(o.habits)&&o.habits.length<=250&&Array.isArray(o.tasks)&&o.tasks.length<=4000&&o.habits.every(h=>dict(h)&&str(h.id,100)&&str(h.name,50)&&(!h.description||str(h.description,160))&&(!h.color||Object.hasOwn(habitColors,h.color))&&(h.pinned===undefined||typeof h.pinned==="boolean")&&rule(h)&&dt(h.start)&&(!h.end||dt(h.end))&&dict(h.log)&&Object.entries(h.log).every(([k,v])=>dt(k)&&num(v,0,1000000))&&(!h.rules||Array.isArray(h.rules)&&h.rules.every(r=>rule(r)&&dt(r.from)))&&(!h.pauses||Array.isArray(h.pauses)&&h.pauses.every(r=>dt(r.from)&&dt(r.to)))&&(!h.skips||dict(h.skips)&&Object.entries(h.skips).every(([k,v])=>dt(k)&&v===true))&&(!h.notes||dict(h.notes)&&Object.entries(h.notes).every(([k,v])=>dt(k)&&str(v,1000))))&&o.tasks.every(t=>dict(t)&&str(t.name,80)&&dt(t.date)&&typeof t.ok==="boolean")&&dict(o.privacy)&&["habits","tasks","garden","stats"].every(k=>scopes.includes(o.privacy[k]))&&Array.isArray(o.selected)&&o.selected.every(v=>str(v,24))&&Array.isArray(o.items)&&o.items.every(i=>Number.isInteger(i)&&i>=1&&i<=5)&&Number.isInteger(o.coins)&&num(o.coins,0,1e9)&&Number.isInteger(o.ice)&&num(o.ice,0,1e6)&&Array.isArray(o.frozen)&&o.frozen.every(dt)&&Array.isArray(o.earned)&&o.earned.every(v=>str(v,200));
 }
 async function restoreBackup(el){
- try{const f=el.files[0];if(!f||f.size>2000000)throw Error("JSON fayl 2 MB dan kichik bo‘lsin");const obj=JSON.parse(await f.text());if(!validBackup(obj)||!Array.isArray(obj.habits)||!Array.isArray(obj.tasks)||obj.habits.some(h=>!h||typeof h.name!=="string"||typeof h.id!=="string"||!Number.isFinite(h.goal)||h.goal<=0||!Array.isArray(h.days)||!h.log||typeof h.start!=="string")||obj.tasks.some(t=>!t||typeof t.name!=="string"||typeof t.date!=="string"))throw Error("Zaxira fayli yaroqsiz");if(!confirm("Joriy mehmon ma’lumotlari almashtirilsinmi?"))return;backup();let next=hydrate(obj);delete next.revision;delete next.runningTimer;const old=s;s=next;try{save();}catch(e){s=old;throw e;}go(4);toast("Zaxira tiklandi");}catch(e){error(e);}finally{el.value="";}
+ try{const f=el.files[0];if(!f||f.size>2000000)throw Error("JSON fayl 2 MB dan kichik bo‘lsin");const obj=JSON.parse(await f.text());if(!validBackup(obj)||!Array.isArray(obj.habits)||!Array.isArray(obj.tasks)||obj.habits.some(h=>!h||typeof h.name!=="string"||typeof h.id!=="string"||!Number.isFinite(h.goal)||h.goal<(h.direction==="max"?0:.1)||!Array.isArray(h.days)||!h.log||typeof h.start!=="string")||obj.tasks.some(t=>!t||typeof t.name!=="string"||typeof t.date!=="string"))throw Error("Zaxira fayli yaroqsiz");if(!confirm("Joriy mehmon ma’lumotlari almashtirilsinmi?"))return;backup();let next=hydrate(obj);delete next.revision;delete next.runningTimer;const old=s;s=next;try{save();}catch(e){s=old;throw e;}go(4);toast("Zaxira tiklandi");}catch(e){error(e);}finally{el.value="";}
 }
 async function recoveryCode(){if(!confirm("Yangi tiklash kodi eski kodni bekor qiladi. Davom etasizmi?"))return;try{const a=await api("recovery");modal("Tiklash kodi",`<p>Bu kodni xavfsiz joyga yozib oling. U faqat bir marta ko‘rsatiladi.</p><p><strong>${esc(a.code)}</strong></p>`);}catch(e){error(e);}}
 function resetPassword(){modal("Parolni tiklash",`<form onsubmit="doReset(event)"><label>Login<input name="user" required></label><label>Tiklash kodi<input name="code" required></label><label>Yangi parol<input name="password" minlength="8" type="password" required></label><button class="full primary">Parolni tiklash</button></form>`)}
@@ -901,9 +933,9 @@ async function view(u) {
                   "<p>" +
                   esc(h.name) +
                   " · " +
-                  Number(h.log[day()] || 0) +
+                  (hasValue(h,day())?Number(h.log[day()]):"–") +
                   " / " +
-                  Number(h.goal) +
+                  (h.direction==="max"?"≤ ":"")+Number(h.goal) +
                   " " +
                   esc(h.unit) +
                   "</p>",

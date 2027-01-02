@@ -31,6 +31,13 @@ class Regression(unittest.TestCase):
         h["log"]={k:1 for k in keys};self.assertEqual(server.quota_count(h,server.today().isoformat()),3);self.assertFalse(server.due(h,server.today().isoformat()))
         self.save(s);del h["log"][keys[0]];h["skips"]={keys[0]:True};self.save(s);self.assertFalse(server.done(h,keys[0]));self.assertTrue(server.due(h,server.today().isoformat()))
         h["times"]=8;self.assertRaisesRegex(ValueError,"Davriy",self.save,s)
+    def test_limit_habit_zero_and_history(self):
+        s=self.state();h=s["habits"][0];key=server.today().isoformat();h.update(goal=0,direction="max",log={},color="purple",description="Limit",pinned=True)
+        h["rules"]=[{"from":h["start"],"goal":0,"unit":"marta","days":list(range(7)),"direction":"max"}]
+        self.assertFalse(server.done(h,key));r=self.save(s);self.assertEqual(r["economy"]["coins"],0)
+        h["log"][key]=0;self.assertTrue(server.done(h,key));r=self.save(s);self.assertEqual(r["economy"]["coins"],60)
+        h["log"][key]=1;self.assertFalse(server.done(h,key));self.save(s)
+        h["direction"]="wrong";self.assertRaisesRegex(ValueError,"Maqsad turi",self.save,s)
     def test_schema(self):
         self.assertRaises(ValueError,self.save,{'coins':100})
     def test_private_note_block_report(self):

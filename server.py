@@ -68,7 +68,11 @@ def eligible(h,k):
     if r.get("mode")=="interval":return (date.fromisoformat(k)-date.fromisoformat(r.get("from",h["start"]))).days % r["interval"]==0
     return date.fromisoformat(k).isoweekday()%7 in r["days"]
 
-def done(h,k):return not h.get("skips",{}).get(k,False) and h["log"].get(k,0)>=date_rule(h,k)["goal"]
+def done(h,k):
+    if h.get("skips",{}).get(k,False):return False
+    r=date_rule(h,k)
+    if r.get("direction")=="max":return k in h["log"] and h["log"][k]<=r["goal"]
+    return h["log"].get(k,0)>=r["goal"]
 
 def quota_count(h,k):
     r=date_rule(h,k);d=date.fromisoformat(k);anchor=date.fromisoformat(r.get("from",h["start"]));first=d-timedelta(days=(d-anchor).days%r["interval"])
@@ -92,12 +96,14 @@ def validate_state(s):
         check(isinstance(h,dict) and text(h.get("id"),100) and h["id"] and h["id"] not in ids and text(h.get("name"),50) and h["name"].strip() and valid_date(h.get("start")) and h["start"]<=now and (not h.get("end") or valid_date(h["end"])),"Odat ma’lumoti xato")
         ids.add(h["id"])
         def rule(r):
-            check(isinstance(r,dict) and number(r.get("goal"),.1,100000) and isinstance(r.get("days"),list) and 0<len(r["days"])<=7 and all(type(d)==int and 0<=d<=6 for d in r["days"]) and text(r.get("unit"),20),"Maqsad xato")
+            check(isinstance(r,dict) and r.get("direction","min") in ("min","max"),"Maqsad turi xato")
+            check(number(r.get("goal"),0 if r.get("direction")=="max" else .1,100000) and isinstance(r.get("days"),list) and 0<len(r["days"])<=7 and all(type(d)==int and 0<=d<=6 for d in r["days"]) and text(r.get("unit"),20),"Maqsad xato")
             mode=r.get("mode","weekdays")
             check(mode in ("weekdays","interval","quota"),"Takrorlanish xato")
             if mode!="weekdays":check(type(r.get("interval"))==int and 1<=r["interval"]<=365,"Interval xato")
             if mode=="quota":check(type(r.get("times"))==int and 1<=r["times"]<=r["interval"],"Davriy maqsad xato")
         rule(h)
+        check(text(h.get("description",""),160) and h.get("color","green") in ("green","blue","purple","orange","rose","teal") and type(h.get("pinned",False))==bool,"Odat ko‘rinishi xato")
         rules=h.get("rules",[]);check(isinstance(rules,list) and len(rules)<=2000,"Tarix xato")
         for r in rules:
             rule(r);check(valid_date(r.get("from")) and r["from"]>=h["start"],"Maqsad sanasi xato")
@@ -337,7 +343,8 @@ def route(handler, db, op, d):
                                     name=h["name"],
                                     goal=date_rule(h,key)["goal"],
                                     unit=date_rule(h,key)["unit"],
-                                    log={key: h["log"].get(key, 0)},
+                                    direction=date_rule(h,key).get("direction","min"),
+                                    log={key: h["log"][key]} if key in h["log"] else {},
                                 )
                             )
                 else:

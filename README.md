@@ -1,3 +1,11 @@
+# Odatbek 1.2.5 — kengaytirilgan odatlar
+
+- Kamida / ko‘pi bilan miqdor maqsadi, maxsus birlik, aniq 0 qiymati (yozuv yo‘qligidan alohida).
+- 7, 14 yoki 30 kunlik jadval; sana tanlash, holat filtri, kunlik hisoblagichlar.
+- Ranglar, odat ta’rifi, shablonlar, mahkamlash, qo‘lda tartiblash, tezkor holat menyusi.
+- 30 kunlik natijalar xaritasi, limit oshgan kunlar, miqdor jami va o‘rtacha; CSV eksportda yo‘nalish saqlanadi.
+- Oldingi jadval va natijalar saqlanadi. Supabase va APK ushbu veb relizda o‘zgarmaydi.
+
 # Odatbek 1.2.4 — odatlar jadvali
 
 - Ha/yo‘q va miqdorli odatlar; hafta kunlari, har N kunda yoki N kunda X marta.
