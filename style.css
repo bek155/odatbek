@@ -573,3 +573,64 @@ html[data-theme="dark"] .habit-overview div{background:#204139}
 html[data-theme="dark"] .habit-sheet[data-length="14"] .habit-name,html[data-theme="dark"] .habit-sheet[data-length="30"] .habit-name,html[data-theme="dark"] .habit-sheet .matrix.dates>small{background:#204139}
 
 .matrix .tick.binary{font-size:20px!important}.matrix .tick.numeric{font-variant-numeric:tabular-nums}
+
+
+/* Odatbek 1.2.6: compact daily ledger. The rest of the app keeps its theme. */
+.habit-home header{margin-bottom:7px}
+.habit-home .simple-head h1{font-size:23px;letter-spacing:-.5px}
+.habit-home .simple-head button{padding:8px 13px;border-radius:9px}
+.habit-home .simple-date{margin:5px 0;gap:4px}
+.habit-home .simple-date .plain{font-size:13px;padding:6px 2px}
+.habit-home .simple-date button:not(.plain){padding:6px 12px;background:transparent}
+.habit-tools{margin:5px 0 8px;border-bottom:1px solid #83aa9560;padding-bottom:6px}
+.habit-tools summary{display:flex;align-items:center;gap:8px;cursor:pointer;list-style:none;font-size:12px;font-weight:600;padding:6px 2px}
+.habit-tools summary::-webkit-details-marker{display:none}
+.habit-tools summary::before{content:'⚙';font-size:16px;color:#087a54}
+.habit-tools summary::after{content:'⌄';margin-left:auto}
+.habit-tools[open] summary::after{content:'⌃'}
+.habit-tools .view-controls,.habit-tools .habit-filters{margin:6px 0}
+.habit-tools input,.habit-tools select{padding:7px 9px;border-radius:8px;font-size:12px}
+.habit-summary{display:flex;align-items:center;gap:12px;padding:4px 2px;font-size:13px;flex-wrap:wrap}
+.habit-summary b{color:#087a54;font-size:14px;font-variant-numeric:tabular-nums}
+.habit-summary small{font-size:11px}
+.habit-summary>div:last-child{margin-left:auto}
+.habit-home .habit-sheet{--ledger-bg:#fff;--ledger-head:#edf5ef;--ledger-line:#dce8df;--ledger-muted:#65776c;--ledger-selected:#e2f1e6;background:var(--ledger-bg);border:1px solid var(--ledger-line);border-radius:10px;margin:6px 0;overflow-x:auto;overscroll-behavior-inline:contain;scrollbar-width:thin}
+.habit-home .habit-sheet .matrix{grid-template-columns:minmax(124px,1fr) repeat(var(--history-columns,7),minmax(34px,54px));min-width:calc(124px + var(--history-columns,7) * 34px);padding:0;gap:0;align-items:stretch}
+.habit-home .habit-sheet[data-length="14"] .matrix,.habit-home .habit-sheet[data-length="30"] .matrix{grid-template-columns:minmax(124px,1fr) repeat(var(--history-columns),40px);min-width:calc(124px + var(--history-columns) * 40px)}
+.habit-home .matrix.dates{background:var(--ledger-head);font-size:10px;line-height:1.2;}
+.habit-home .matrix.dates span{padding:8px 0;color:var(--ledger-muted);font-weight:500}
+.habit-home .matrix.dates b{font-size:13px;margin-top:2px}
+.habit-home .matrix.dates .selected-day{background:var(--ledger-selected);color:#126846;font-weight:700}
+.habit-home .matrix .habit-name,.habit-home .matrix.dates>small{position:sticky;left:0;z-index:1;background:var(--ledger-bg);border-radius:0;border-right:1px solid var(--ledger-line);box-shadow:3px 0 5px #183e2110;align-self:stretch;display:flex;flex-direction:column;justify-content:center}
+.habit-home .matrix.dates>small{background:var(--ledger-head);padding:6px 9px;font-weight:700}
+.habit-home .matrix.row{border-top:1px solid var(--ledger-line);min-height:64px}
+.habit-home .habit-name{border-left-width:3px;padding:5px 5px 5px 7px}
+.habit-home .name-line{gap:3px;align-items:center;min-height:22px}
+.habit-home .name-line .plain{font-size:13px;line-height:1.2;font-weight:700;flex:1;padding:3px 0}
+.habit-home .habit-symbol,.habit-home .habit-pinned{font-size:12px;flex-shrink:0}
+.habit-home .name-line img.thumb{width:18px;height:18px;flex-shrink:0;border-radius:4px}
+.habit-home .habit-more{font-size:16px;min-width:19px;padding:4px 1px;background:transparent}
+.habit-home .habit-name small{font-size:10px;line-height:1.2;margin:1px 0;overflow-wrap:anywhere}
+.habit-home .habit-name .note-link{width:auto;max-width:100%;font-size:10px;padding:2px 0;line-height:1.2}
+.habit-home .habit-name .note-preview{max-width:100%;font-size:10px}
+.habit-home .matrix button.tick{position:relative;border-radius:0;min-width:0;min-height:44px;padding:0 2px;background:transparent;box-shadow:inset 1px 0 var(--ledger-line);font-weight:650;line-height:1;touch-action:pan-x pan-y;user-select:none;-webkit-touch-callout:none;color:var(--ledger-muted)}
+.habit-home .matrix .tick.binary{font-size:20px!important}
+.habit-home .matrix .tick.numeric{font-size:14px!important}
+.habit-home .matrix .tick.selected-day{background:var(--ledger-selected)}
+.habit-home .matrix .tick.yes{color:var(--habit-color);background:color-mix(in srgb,var(--habit-color) 10%,var(--ledger-bg))}
+.habit-home .matrix .tick.missed,.habit-home .matrix .tick.over{color:#c63d36;background:#fce9e7}
+.habit-home .matrix .tick.partial{color:#9a6715;background:#fbf2db}
+.habit-home .matrix .tick.skip{color:#a77225;background:#f9eed7}
+.habit-home .matrix .tick.off{opacity:.6;font-weight:400}
+.habit-home .matrix .tick.has-note::after{content:'';position:absolute;right:4px;top:5px;width:5px;height:5px;background:currentColor;border-radius:50%}
+.habit-home .habit-key{display:flex;gap:5px 12px;flex-wrap:wrap;font-size:10px;color:#53685e;padding:2px 2px 5px}
+.habit-home .habit-key small{flex-basis:100%;font-size:10px}
+.habit-home .daily-tasks{border-radius:10px;margin-top:9px;padding:10px;box-shadow:none}
+.habit-home .daily-tasks h3{font-size:15px;margin:0 0 8px}
+@media(max-width:420px){.habit-home .habit-sheet .matrix{grid-template-columns:minmax(110px,1fr) repeat(var(--history-columns,7),minmax(32px,1fr));min-width:calc(110px + var(--history-columns,7) * 32px)}.habit-home .habit-sheet[data-length="14"] .matrix,.habit-home .habit-sheet[data-length="30"] .matrix{grid-template-columns:110px repeat(var(--history-columns),36px);min-width:calc(110px + var(--history-columns) * 36px)}}
+@media(prefers-color-scheme:dark){html:not([data-theme="light"]) .habit-home .habit-sheet{--ledger-bg:#193d34;--ledger-head:#244a40;--ledger-line:#365c50;--ledger-muted:#c2d8cd;--ledger-selected:#2a5044}html:not([data-theme="light"]) .habit-home .matrix .tick.yes{color:#a1ecc4}html:not([data-theme="light"]) .habit-home .matrix .tick.missed,html:not([data-theme="light"]) .habit-home .matrix .tick.over{color:#ffb3ac;background:#573331}html:not([data-theme="light"]) .habit-home .matrix.dates .selected-day,html:not([data-theme="light"]) .habit-home .habit-summary b{color:#9be6bb}html:not([data-theme="light"]) .habit-home .habit-key{color:#c2d8cd}}
+html[data-theme="dark"] .habit-home .habit-sheet{--ledger-bg:#193d34;--ledger-head:#244a40;--ledger-line:#365c50;--ledger-muted:#c2d8cd;--ledger-selected:#2a5044}
+html[data-theme="dark"] .habit-home .matrix .tick.yes{color:#a1ecc4}
+html[data-theme="dark"] .habit-home .matrix .tick.missed,html[data-theme="dark"] .habit-home .matrix .tick.over{color:#ffb3ac;background:#573331}
+html[data-theme="dark"] .habit-home .matrix.dates .selected-day,html[data-theme="dark"] .habit-home .habit-summary b{color:#9be6bb}
+html[data-theme="dark"] .habit-home .habit-key{color:#c2d8cd}

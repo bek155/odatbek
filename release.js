@@ -1,5 +1,6 @@
 // Keep the newest release first. Both the page and service worker use this list.
 self.ODAT_RELEASES = [
+  ["1.2.6", "Ixcham odatlar jadvali, haftalik natija, bajarilmagan kunlarga qizil belgi va katakni uzoq bosib izoh yozish."],
   ["1.2.5", "Limitli odatlar, maxsus birlik, ranglar, shablonlar, mahkamlash va tartiblash, 7/14/30 kunlik jadval, 30 kunlik tahlil."],
   ["1.2.4", "Moslashuvchan odat jadvali, miqdorli odatlar, o‘tkazilgan kunlar, odat kuchi, taqvim va CSV eksport."],
   ["1.2.3", "Mahalliy hisob zaxirasi, maqsadlar tarixi, server tanga hisobi, taymer va maxfiylik tuzatishlari."],
@@ -14,3 +15,4 @@ self.ODAT_RELEASES = [
   ["1.0.1", "Onlayn saytda email bilan ro‘yxatdan o‘tish va mehmon rejimi."],
   ["1.0.0", "Odatlar kundaligi, bog‘, marafon va statistika."],
 ];
+
